@@ -1,0 +1,27 @@
+# Build & generated output
+/target/
+/gen/
+*.log
+*.tmp
+*.part
+
+# Local runtime tool binaries & downloads
+/vendor/
+
+
+# Coding agents, IDEs, and local attachments
+/.freebuff/
+/.vscode/
+/.idea/
+/.cursor/
+/.claude/
+/.codex/
+/.agents/
+/.antigravity/
+/.windsurf/
+/.cloud-attachments/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

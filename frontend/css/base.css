@@ -1,0 +1,500 @@
+:root {
+  --bg: #ffffff;
+  --page: #ffffff;
+  --text: #0f0f0f;
+  --muted: #606060;
+  --faint: #8a8a8a;
+  --border: #e5e5e5;
+  --divider: #e5e5e5;
+  --surface: #f2f2f2;
+  --hover: #e5e5e5;
+  --blue: #065fd4;
+  --red: #cc0000;
+  --red-soft: #fdecec;
+  --green: #137333;
+  --green-soft: #e6f4ea;
+  --close-hover: #e81123;
+  --accent-bg: #0f0f0f;
+  --accent-fg: #ffffff;
+  --title-h: 32px;
+  --drawer-w: 348px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0f0f0f;
+  --page: #0f0f0f;
+  --text: #f1f1f1;
+  --muted: #aaaaaa;
+  --faint: #717171;
+  --border: #303030;
+  --divider: #272727;
+  --surface: #212121;
+  --hover: #383838;
+  --blue: #3ea6ff;
+  --red: #ff4e45;
+  --red-soft: #3a1c1a;
+  --green: #5bb974;
+  --green-soft: #1b3123;
+  --close-hover: #c42b1c;
+  --accent-bg: #f1f1f1;
+  --accent-fg: #0f0f0f;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+svg .fill-part {
+  fill: currentColor;
+  stroke: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* --- Title bar --------------------------------------------------------- */
+
+.titlebar {
+  position: relative;
+  height: var(--title-h);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  background: var(--bg);
+  padding-left: 8px;
+}
+
+.tb-left,
+.tb-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.brand {
+  height: var(--title-h);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.brand-logo {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke: none;
+  display: block;
+}
+
+.tb-center {
+  flex: 1;
+  min-width: 0;
+  height: var(--title-h);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  overflow: hidden;
+}
+
+.status-text {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon-btn {
+  width: 28px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  transition: background-color 0.08s ease, transform 0.06s ease;
+}
+
+.icon-btn:not(:disabled):hover,
+.icon-btn.active {
+  background: var(--hover);
+}
+
+.icon-btn:not(:disabled):active {
+  transform: scale(0.92);
+}
+
+.icon-btn.pip-ready {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.icon-btn.pip-ready:not(:disabled):hover {
+  background: var(--red-soft);
+  filter: brightness(0.96);
+}
+
+:root[data-theme="dark"] .icon-btn.pip-ready:not(:disabled):hover {
+  filter: brightness(1.16);
+}
+
+.ads-pill {
+  height: 24px;
+  padding: 0 9px 0 8px;
+  margin: 0 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text);
+  transition: background-color 0.08s ease, border-color 0.08s ease, transform 0.06s ease;
+}
+
+.ads-pill svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ads-pill.off {
+  color: var(--muted);
+}
+
+.ads-pill:hover,
+.ads-pill.active {
+  background: var(--hover);
+  border-color: var(--hover);
+}
+
+.ads-pill:active {
+  transform: scale(0.96);
+}
+
+.ads-count {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 10px;
+  text-align: right;
+}
+
+.win-controls {
+  display: flex;
+  align-items: center;
+  margin-left: 4px;
+}
+
+.win-btn {
+  width: 44px;
+  height: var(--title-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  transition: background-color 0.08s ease, transform 0.06s ease;
+}
+
+.win-btn:active {
+  transform: scale(0.94);
+}
+
+.win-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.win-btn:hover {
+  background: var(--hover);
+}
+
+.win-btn.close:hover {
+  background: var(--close-hover);
+  color: #ffffff;
+}
+
+.title-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--blue);
+  width: 0%;
+  transition: width 0.2s ease;
+}
+
+.title-loading {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+}
+
+.title-loading::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 40%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--red), transparent);
+  animation: loadingSlide 1.05s ease-in-out infinite;
+}
+
+@keyframes spin360 {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes loadingSlide {
+  from { left: -40%; }
+  to { left: 100%; }
+}
+
+.spin {
+  animation: spin360 0.75s linear infinite;
+}
+
+.spin-once {
+  animation: spin360 0.55s cubic-bezier(0.4, 0, 0.2, 1) 1;
+}
+
+.spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid var(--border);
+  border-top-color: var(--red);
+  animation: spin360 0.8s linear infinite;
+}
+
+.spinner.sm {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  flex-shrink: 0;
+}
+
+.loading-screen {
+  width: 100%;
+  height: calc(100% - var(--title-h));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--page);
+}
+
+.loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.loading-orbit {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loading-ring {
+  position: absolute;
+  inset: 0;
+  width: 80px;
+  height: 80px;
+  stroke: none;
+  animation: spin360 0.95s linear infinite;
+}
+
+.loading-track {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2.5;
+}
+
+.loading-arc {
+  fill: none;
+  stroke: #ff0000;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 60 170;
+}
+
+.loading-logo-svg {
+  width: 54px;
+  height: 54px;
+  opacity: 0.94;
+}
+
+.loading-caption {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pip-only {
+  display: none !important;
+}
+
+/* PiP mode: compact 28px always-visible title bar with drag, Back/Forward, and window controls. */
+:root[data-pip="true"] .titlebar {
+  height: 28px;
+  background: #0f0f0f;
+  color: #f1f1f1;
+  padding-left: 6px;
+}
+
+:root[data-pip="true"] .brand {
+  height: 28px;
+  font-size: 12.5px;
+  gap: 4px;
+  padding: 0 6px 0 3px;
+}
+
+:root[data-pip="true"] .brand-logo {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-pip="true"] .tb-center {
+  height: 28px;
+  padding: 0 6px;
+}
+
+:root[data-pip="true"] .status-text {
+  color: #aaaaaa;
+}
+
+:root[data-pip="true"] .icon-btn {
+  width: 24px;
+  height: 22px;
+  color: #f1f1f1;
+}
+
+:root[data-pip="true"] .icon-btn:not(:disabled):hover,
+:root[data-pip="true"] .icon-btn.active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-pip="true"] .win-btn {
+  width: 32px;
+  height: 28px;
+  color: #f1f1f1;
+}
+
+@media (max-width: 290px) {
+  :root[data-pip="true"] .tb-center {
+    padding: 0 2px;
+  }
+  :root[data-pip="true"] .brand span {
+    display: none;
+  }
+  :root[data-pip="true"] .win-btn {
+    width: 26px;
+  }
+  :root[data-pip="true"] .icon-btn {
+    width: 22px;
+  }
+}
+
+:root[data-pip="true"] .win-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-pip="true"] .win-btn.close:hover {
+  background: var(--close-hover);
+  color: #ffffff;
+}
+
+:root[data-pip="true"] .pip-only {
+  display: inline-flex !important;
+}
+
+:root[data-pip="true"] #btn-back,
+:root[data-pip="true"] #btn-forward,
+:root[data-pip="true"] #btn-reload,
+:root[data-pip="true"] #btn-home,
+:root[data-pip="true"] #btn-theme,
+:root[data-pip="true"] #btn-ads,
+:root[data-pip="true"] #btn-downloads,
+:root[data-pip="true"] #btn-settings,
+:root[data-pip="true"] #title-progress {
+  display: none !important;
+}
+
+/* View switching: `chrome` renders only the title bar; `drawer` fills the floating panel window. */
+:root[data-view="chrome"] .stage {
+  display: none !important;
+}
+
+:root[data-view="drawer"] .titlebar,
+:root[data-view="drawer"] #loading-screen,
+:root[data-view="drawer"] .page-placeholder {
+  display: none !important;
+}
+
+:root[data-view="drawer"] .stage {
+  height: 100%;
+}
+
+:root[data-view="drawer"] .drawer {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  height: 100%;
+  border-left: none;
+}
+

@@ -1,0 +1,15 @@
+{
+  "identifier": "chrome-capability",
+  "description": "Strict IPC permissions for YIP's local chrome bar and floating drawer panel only. The embedded YouTube webview has zero Tauri IPC access.",
+  "local": true,
+  "windows": ["main", "drawer_window"],
+  "webviews": ["chrome", "drawer"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
+}

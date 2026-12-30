@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YIP</title>
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/drawer.css" />
+  <link rel="stylesheet" href="css/downloads.css" />
+</head>
+<body>
+  <!-- Single slim title bar (32px normal, 28px compact PiP bar) -->
+  <header id="titlebar" class="titlebar">
+    <div class="tb-left">
+      <div class="brand" title="YIP">
+        <svg class="brand-logo" viewBox="172 172 680 680" aria-hidden="true"><circle cx="512" cy="512" r="340" fill="#ff0000"/><g transform="translate(512 512) scale(1.32) translate(-512 -512)" fill="#ffffff"><path d="M383 379H458L512 491L569 379H641L589 474L411 558L460 521Z"/><path d="M626 474L564 520L544 555V645H480V555L475 546Z"/></g></svg>
+        <span>YIP</span>
+      </div>
+      <button id="btn-back" class="icon-btn" title="Back (Alt+Left)" aria-label="Back">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <button id="btn-forward" class="icon-btn" title="Forward (Alt+Right)" aria-label="Forward">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+      <button id="btn-prev-video" class="icon-btn pip-only" title="Previous video" aria-label="Previous video">
+        <svg id="icon-prev-vid" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="M18 6l-9 6 9 6V6z" class="fill-part"/></svg>
+        <svg id="icon-prev-short" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M18 15l-6-6-6 6"/></svg>
+      </button>
+      <button id="btn-next-video" class="icon-btn pip-only" title="Next video" aria-label="Next video">
+        <svg id="icon-next-vid" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12"/><path d="M6 6l9 6-9 6V6z" class="fill-part"/></svg>
+        <svg id="icon-next-short" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <button id="btn-reload" class="icon-btn" title="Reload (Ctrl+R)" aria-label="Reload">
+        <svg id="icon-reload" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+      </button>
+      <button id="btn-home" class="icon-btn" title="YouTube home" aria-label="Home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+    </div>
+
+    <div id="status-area" class="tb-center">
+      <span id="status-text" class="status-text">Starting…</span>
+    </div>
+
+    <div class="tb-right">
+      <button id="btn-theme" class="icon-btn" title="Switch theme" aria-label="Switch theme">
+        <svg id="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg id="icon-moon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+      </button>
+
+      <button id="btn-ads" class="ads-pill" title="Ad blocking" aria-label="Ad blocking">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z"/></svg>
+        <span class="ads-label">Ads</span>
+        <span id="ads-count" class="ads-count">0</span>
+      </button>
+
+      <button id="btn-pip" class="icon-btn" title="Mini player (Ctrl+Shift+P)" aria-label="Mini player">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="11" y="11" width="8" height="6" rx="1" class="fill-part"/></svg>
+      </button>
+
+      <button id="btn-downloads" class="icon-btn" title="Downloads (Ctrl+D)" aria-label="Downloads">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+      </button>
+
+      <button id="btn-settings" class="icon-btn" title="Settings (Ctrl+,)" aria-label="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09c-.658.003-1.25.396-1.51 1z"/></svg>
+      </button>
+
+      <div class="win-controls">
+        <button id="btn-min" class="win-btn" title="Minimize" aria-label="Minimize">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+        </button>
+        <button id="btn-max" class="win-btn" title="Maximize" aria-label="Maximize">
+          <svg id="icon-max" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+          <svg id="icon-restore" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6" y="8" width="10" height="10" rx="1"/><path d="M9 8V6a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-2"/></svg>
+        </button>
+        <button id="btn-close" class="win-btn close" title="Close" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="title-progress" class="title-progress" hidden></div>
+    <div id="title-loading" class="title-loading" hidden></div>
+  </header>
+
+  <!-- Full-window startup loading screen (shown inside chrome only during initial launch) -->
+  <section id="loading-screen" class="loading-screen" hidden>
+    <div class="loading-card">
+      <div class="loading-orbit" aria-hidden="true">
+        <svg class="loading-ring" viewBox="0 0 80 80">
+          <circle class="loading-track" cx="40" cy="40" r="36"/>
+          <circle class="loading-arc" cx="40" cy="40" r="36"/>
+        </svg>
+        <svg class="brand-logo loading-logo-svg" viewBox="172 172 680 680"><circle cx="512" cy="512" r="340" fill="#ff0000"/><g transform="translate(512 512) scale(1.32) translate(-512 -512)" fill="#ffffff"><path d="M383 379H458L512 491L569 379H641L589 474L411 558L460 521Z"/><path d="M626 474L564 520L544 555V645H480V555L475 546Z"/></g></svg>
+      </div>
+      <div class="loading-caption">Loading YouTube…</div>
+    </div>
+  </section>
+
+  <!-- Floating panel view (`?view=drawer`) -->
+  <main class="stage">
+    <section id="page-placeholder" class="page-placeholder"></section>
+
+    <aside id="drawer" class="drawer" hidden aria-label="Side panel">
+      <div class="drawer-header">
+        <h2 id="drawer-title" class="drawer-title">Panel</h2>
+        <button id="btn-drawer-close" class="icon-btn" title="Close panel (Esc)" aria-label="Close panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+      <div id="drawer-toast" class="drawer-toast" role="status" aria-live="polite" hidden></div>
+      <div id="drawer-confirm" class="drawer-confirm" role="alertdialog" aria-modal="true" hidden></div>
+    </aside>
+  </main>
+
+  <script src="js/core.js"></script>
+  <script src="js/titlebar.js"></script>
+  <script src="js/panels/ads.js"></script>
+  <script src="js/panels/downloads.js"></script>
+  <script src="js/panels/settings.js"></script>
+  <script src="js/panels/external.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

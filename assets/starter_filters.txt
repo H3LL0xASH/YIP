@@ -1,0 +1,16 @@
+! YIP built-in starter rules.
+! Loaded immediately at startup before EasyList / EasyPrivacy / uBlock lists finish.
+! Conservative, high-confidence ad endpoints so startup blocking is safe and instant.
+||doubleclick.net^
+||googleadservices.com^
+||googlesyndication.com^
+||pagead2.googlesyndication.com^
+||googleads.g.doubleclick.net^
+||static.doubleclick.net^
+||ad.doubleclick.net^
+||youtube.com/api/stats/ads
+||youtube.com/pagead/
+||youtube.com/ptracking
+||youtube.com/get_midroll_info
+||youtube.com/get_video_info?*adformat=
+||googlevideo.com/videoplayback?*adformat=

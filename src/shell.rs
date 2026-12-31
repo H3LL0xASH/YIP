@@ -112,6 +112,16 @@ pub fn relayout(app: &AppHandle, force: bool) {
 }
 
 pub fn schedule_relayout_settle(app: &AppHandle) {
+    schedule_relayout_settle_internal(app, false);
+}
+
+/// Like `schedule_relayout_settle`, but forces WebView2 surface repairs while a PiP exit into
+/// a maximized window settles (hard compositor rebuild at ~180ms, redraw checks afterward).
+pub fn schedule_relayout_settle_repair(app: &AppHandle) {
+    schedule_relayout_settle_internal(app, true);
+}
+
+fn schedule_relayout_settle_internal(app: &AppHandle, repair_surface: bool) {
     let state = app.state::<ManagedState>();
     let gen = state.relayout_gen.fetch_add(1, Ordering::Relaxed) + 1;
     let handle = app.clone();
@@ -129,6 +139,33 @@ pub fn schedule_relayout_settle(app: &AppHandle) {
                         return;
                     }
                     relayout(&h, true);
+                    if repair_surface && matches!(idx, 2 | 4 | 6) {
+                        if let (Some(window), Some(yt)) =
+                            (h.get_window(WINDOW_LABEL), h.get_webview(YOUTUBE_LABEL))
+                        {
+                            if let Some((pw_client, ph_client)) = platform::get_client_size(&window)
+                            {
+                                let scale = window.scale_factor().unwrap_or(1.0);
+                                let rect = layout::youtube_rect(
+                                    pw_client as f64 / scale,
+                                    ph_client as f64 / scale,
+                                    false,
+                                );
+                                let px = (rect.x * scale).round() as i32;
+                                let py = (rect.y * scale).round() as i32;
+                                let pw = pw_client.saturating_sub(px.max(0) as u32).max(1);
+                                let ph = ph_client.saturating_sub(py.max(0) as u32).max(1);
+                                platform::settle_webview_surface(
+                                    &yt,
+                                    px,
+                                    py,
+                                    pw,
+                                    ph,
+                                    idx == 2,
+                                );
+                            }
+                        }
+                    }
                     if is_last {
                         if let Some(yt) = h.get_webview(YOUTUBE_LABEL) {
                             platform::set_webview_visible(&yt, true);
@@ -360,6 +397,8 @@ pub fn exit_pip_internal(app: &AppHandle, state: &Arc<AppState>, maximize: bool)
                     .filter(|r| (r.2 - r.0) >= min_w && (r.3 - r.1) >= min_h)
                     .unwrap_or_else(|| platform::default_normal_rect(&window, 1280.0, 780.0));
                 platform::set_normal_rect(&window, restore_rect);
+                let mut g = s.inner.lock().unwrap_or_else(|e| e.into_inner());
+                g.maximized = true;
             } else if let (Some(pos), Some(size)) = (saved.position, saved.size) {
                 platform::set_pip_transition(
                     &window,
@@ -389,7 +428,7 @@ pub fn exit_pip_internal(app: &AppHandle, state: &Arc<AppState>, maximize: bool)
                 let ph = ph_client.saturating_sub(py.max(0) as u32).max(1);
                 platform::reset_webview_surface(&yt, px, py, pw, ph, (r, g, b));
             }
-            schedule_relayout_settle(&h);
+            schedule_relayout_settle_repair(&h);
             sync_window_flags(&h);
             if let Some(yt) = h.get_webview(YOUTUBE_LABEL) {
                 platform::eval_fast(&yt, "window.__yipFinishPip?.(false)");

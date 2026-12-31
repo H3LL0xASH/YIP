@@ -95,4 +95,12 @@ mod tests {
         assert!(sync.contains("__yipSetPanelOpen(false)"));
         assert!(sync.contains("__yipSetPip(true)"));
     }
+
+    #[test]
+    fn helper_locks_shorts_and_uses_black_pip_backdrop() {
+        assert!(YOUTUBE_HELPER_JS.contains("installShortsLockGuard"));
+        assert!(YOUTUBE_HELPER_JS.contains("wrappedReplaceState"));
+        assert!(YOUTUBE_HELPER_JS.contains("enforceLockedShortIdentity"));
+        assert!(YOUTUBE_HELPER_JS.contains("html.yip-pip-shorts #shorts-inner-container"));
+    }
 }

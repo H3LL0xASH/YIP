@@ -1,5 +1,15 @@
 # Known Problems & Handoff Notes
 
+Latest update: stronger mitigations were added for issues 1–3 below. Static verification passed (`node --check` on the concatenated helper, `cargo check --offline`, and `cargo test --offline` with 36 tests), but the two intermittent defects still require live GUI reproduction/confirmation on Windows 10/11 with WebView2.
+
+### Latest mitigation delta
+
+1. **Shorts identity lock:** `03-pip.js` now installs a bounded transition lock (`PIP_PIN_MS = 2200`) that pins by slot element geometry, intercepts/ignores competing page scroll mutations (`scrollTo`, `scrollBy`, `scrollIntoView`, `scrollTop`) and `/shorts/<other>` history updates, restores/re-aligns the locked video id if YouTube still switches, and re-binds guards if YouTube replaces the scroller. Deliberate wheel/drag/touch/keyboard navigation clears the lock first.
+2. **PiP exit surface repair:** `windows.rs` now has `settle_webview_surface` with synchronous container positioning, `SetBounds`, visibility toggle, focus preservation, `NotifyParentWindowPositionChanged`, and `RedrawWindow` over the window tree. `exit_pip_internal` schedules `schedule_relayout_settle_repair`, which performs a hard repair at 180 ms and redraw repairs at 480/950 ms after maximize; the native state also marks `maximized = true` before flag sync.
+3. **Shorts 9:16 backdrop:** `03-pip.js` now forces black backgrounds on the Shorts scroller, inner container, slots, player shell, and renderer in addition to the active video. A baked-in light bar in a reposted Short will still appear because it is part of the video pixels; live confirmation on a true full-bleed 9:16 Short remains required.
+
+Original notes follow for context.
+
 Two intermittent issues remain unverified in live GUI usage after the latest mitigations and need direct reproduction/confirmation on Windows 10/11 with WebView2.
 
 ## 1. Shorts changing video when switching main window <-> PiP

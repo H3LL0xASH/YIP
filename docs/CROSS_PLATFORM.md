@@ -13,6 +13,11 @@ Application state, layout calculations, ad-blocking logic, URL policy, downloadi
 | `ffmpeg` resolution | On-demand archive + `PATH` | System `ffmpeg` on `PATH` | System `ffmpeg` on `PATH` |
 | Auto PiP suppression | PID + shell window class filter | Safely disabled (`true`) | Safely disabled (`true`) |
 
+## Platform notes and limitations
+
+- **Windows PiP exit surface repair:** `windows.rs` synchronously positions `WRY_WEBVIEW` containers and repairs WebView2 compositor bounds with visibility toggles plus `RedrawWindow` during the post-PiP settle checkpoints. macOS/Linux use the generic bounds path without WebView2-specific repair, so this defect class is Windows-only.
+- **Live GUI verification:** the current development host verifies compilation/unit tests and helper JavaScript syntax; intermittent Shorts slot-selection and WebView2 maximize artifacts still require confirmation on a live Windows 10/11 WebView2 GUI session.
+
 ## Existing cross-platform safeguards
 
 - `Cargo.toml` enables Tauri's `x11` and `dbus` features for Linux.

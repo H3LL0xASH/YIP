@@ -88,6 +88,13 @@ On theme change (explicit selection or OS `ThemeChanged` under `System`), `shell
 3. `chrome` and `drawer` via `data-theme="light|dark"`.
 4. YouTube's `PREF` cookie `f6` bitmask and root theme state via `window.__yipSetTheme(dark)`.
 
+## Picture-in-Picture transitions
+
+- PiP enter/exit is two-phase: the Rust side awaits `__yipPreparePip` via `eval_then` before resizing the native window, then calls `__yipFinishPip` after layout settles.
+- While `yip-pip-locking` / the `PIP_PIN_MS` pin window is active on Shorts, the helper locks the active slot and `/shorts/<id>` identity: it pins the scroller to the locked slot element, blocks competing `scrollTo`/`scrollBy`/`scrollIntoView`/`scrollTop` mutations, rejects conflicting `history.pushState`/`replaceState` changes, and restores/re-aligns the locked short if YouTube still switches it. Deliberate wheel/drag/key navigation clears the pin first.
+- The Shorts PiP stylesheet forces black backgrounds across the scroller, slots, player, and active video so a 9:16 video cannot expose non-black page chrome in narrow PiP layouts.
+- On Windows, `shell::schedule_relayout_settle_repair` reasserts native child bounds after exit and triggers a hard WebView2 surface repair (`SetBounds` bounce, visibility toggle, `RedrawWindow` on the window tree) once maximize has settled, with follow-up redraws; this addresses stale compositor/swapchain state that can otherwise leave the viewport at PiP dimensions.
+
 ## Helper script assembly
 
 `assets/js/helper/` splits the in-page script by concern (`01-adblock.js`, `02-theme-nav.js`, `03-pip.js`, `04-shell.js`) and `src/browser/helper.rs` joins them at compile time with `concat!`. Remote content communicates exclusively over the native host message channel (`window.chrome.webview.postMessage` on Windows; `window.webkit.messageHandlers.yip` on WebKit platforms), strictly validated by origin and message allowlist.

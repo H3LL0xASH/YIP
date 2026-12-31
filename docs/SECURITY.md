@@ -28,6 +28,7 @@ Suffix lookalikes (e.g., `youtube.com.example.com`) always resolve to `External`
 9. **Restricted local file IPC** — `open_path`, `reveal_path`, and `delete_downloaded_file` require canonical/exact matches against `downloads.json`. On Windows, `reveal_path` rejects quotes and control characters before invoking `explorer.exe`.
 10. **Safe DOM rendering & opt-in DevTools** — Dynamic strings are inserted with `textContent`, never `innerHTML`. DevTools compile only with `--features devtools`.
 11. **Poison-safe synchronization** — Mutex locks recover instead of panicking under `panic = "abort"`.
+12. **Bounded in-page PiP locks** — During a Shorts PiP transition only (2200 ms max), the helper temporarily wraps page-origin scroll/history APIs to pin the locked Short and restores the originals afterward; this affects only the unprivileged YouTube page context and never grants host capabilities.
 
 ## Scope and limitations
 

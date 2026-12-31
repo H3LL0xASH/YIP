@@ -23,10 +23,11 @@ use windows::Win32::Graphics::Dwm::{
     DWMWCP_ROUND, DWMWCP_ROUNDSMALL,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    GetMonitorInfoW, MonitorFromWindow, RedrawWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW,
 };
 use windows::Win32::System::Com::IStream;
-use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, ReleaseCapture};
 use windows::Win32::UI::Shell::{SHCreateMemStream, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, GetAncestor, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow,
@@ -35,7 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP,
     HTTOPLEFT, HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SWP_FRAMECHANGED,
     SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
-    SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WINDOWPLACEMENT, WMSZ_BOTTOM,
+    SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL, WINDOWPLACEMENT, WMSZ_BOTTOM,
     WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT,
     WMSZ_TOPRIGHT, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCLBUTTONDOWN, WM_SIZING, WNDPROC,
     WS_CAPTION, WS_MAXIMIZE, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
@@ -540,28 +541,96 @@ pub fn get_client_size(window: &Window) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
+unsafe fn position_webview_container(
+    controller: &ICoreWebView2Controller,
+    x: i32,
+    y: i32,
+    wi: i32,
+    hi: i32,
+    force_frame: bool,
+) -> (HWND, HWND) {
+    let mut container = HWND::default();
+    let mut root = HWND::default();
+    if controller.ParentWindow(&mut container).is_ok() && !container.0.is_null() {
+        root = GetAncestor(container, GA_ROOT);
+        if !root.0.is_null() && root != container {
+            let flags = if force_frame {
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+            } else {
+                SWP_NOZORDER | SWP_NOACTIVATE
+            };
+            let _ = SetWindowPos(container, None, x, y, wi, hi, flags);
+            if force_frame {
+                let _ = ShowWindow(container, SW_SHOWNA);
+            }
+        }
+    }
+    (container, root)
+}
+
+unsafe fn redraw_surface_tree(container: HWND, root: HWND) {
+    let flags = RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE;
+    if !container.0.is_null() {
+        let _ = RedrawWindow(Some(container), None, None, flags);
+    }
+    if !root.0.is_null() && root != container {
+        let _ = RedrawWindow(Some(root), None, None, flags);
+    }
+}
+
+/// Post-transition checkpoint: re-asserts container/controller bounds synchronously, redraws
+/// the surface tree, and when `hard` is set forces a compositor rebuild (visibility toggle +
+/// 1px bounce) to recover from stale WebView2 swapchain state after PiP -> maximize.
+pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32, hard: bool) {
+    let wi = w.max(1) as i32;
+    let hi = h.max(1) as i32;
+    let _ = webview.with_webview(move |platform_wv| unsafe {
+        let controller = platform_wv.controller();
+        let (container, root) =
+            position_webview_container(&controller, x, y, wi, hi, hard);
+        let desired = RECT {
+            left: 0,
+            top: 0,
+            right: wi,
+            bottom: hi,
+        };
+        let _ = controller.SetBounds(desired);
+        if hard {
+            let focus = GetFocus();
+            let had_focus = !focus.0.is_null()
+                && (focus == container || IsChild(container, focus).as_bool());
+            let bounce_w = wi.saturating_sub(1).max(1);
+            let _ = controller.SetBounds(RECT {
+                left: 0,
+                top: 0,
+                right: bounce_w,
+                bottom: hi,
+            });
+            let _ = controller.SetBounds(desired);
+            // Toggling visibility forces WebView2 to recreate the compositor surface even when
+            // controller.Bounds() already reports the final size after SW_MAXIMIZE.
+            let _ = controller.SetIsVisible(false);
+            let _ = controller.SetBounds(desired);
+            let _ = controller.SetIsVisible(true);
+            if had_focus {
+                let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+        } else {
+            let _ = controller.SetIsVisible(true);
+        }
+        let _ = controller.NotifyParentWindowPositionChanged();
+        redraw_surface_tree(container, root);
+    });
+}
+
+/// Regular layout path: keep it lightweight (no visibility changes or forced redraws) so
+/// interactive resize and normal navigation are unaffected.
 pub fn sync_webview_bounds(webview: &Webview, x: i32, y: i32, w: u32, h: u32) {
     let wi = w.max(1) as i32;
     let hi = h.max(1) as i32;
-    // Resize `wry`'s in-process `WRY_WEBVIEW` container synchronously (never touch Chromium's
-    // `GW_CHILD` HWND) so queued async moves from PiP can never land out of order after maximize.
     let _ = webview.with_webview(move |platform_wv| unsafe {
         let controller = platform_wv.controller();
-        let mut container = HWND::default();
-        if controller.ParentWindow(&mut container).is_ok() && !container.0.is_null() {
-            let root = GetAncestor(container, GA_ROOT);
-            if !root.0.is_null() && root != container {
-                let _ = SetWindowPos(
-                    container,
-                    None,
-                    x,
-                    y,
-                    wi,
-                    hi,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
-        }
+        let _ = position_webview_container(&controller, x, y, wi, hi, false);
         let _ = controller.SetBounds(RECT {
             left: 0,
             top: 0,
@@ -573,8 +642,6 @@ pub fn sync_webview_bounds(webview: &Webview, x: i32, y: i32, w: u32, h: u32) {
 }
 
 pub fn reset_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32, bg: (u8, u8, u8)) {
-    let wi = w.max(1) as i32;
-    let hi = h.max(1) as i32;
     let _ = webview.with_webview(move |platform_wv| unsafe {
         let controller = platform_wv.controller();
         if let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() {
@@ -585,38 +652,8 @@ pub fn reset_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32, 
                 A: 255,
             });
         }
-        let mut container = HWND::default();
-        if controller.ParentWindow(&mut container).is_ok() && !container.0.is_null() {
-            let root = GetAncestor(container, GA_ROOT);
-            if !root.0.is_null() && root != container {
-                let _ = SetWindowPos(
-                    container,
-                    None,
-                    x,
-                    y,
-                    wi,
-                    hi,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
-        }
-        // 1px bounce forces WebView2 to reallocate the swapchain after SW_MAXIMIZE.
-        let bounce_w = wi.saturating_sub(1).max(1);
-        let _ = controller.SetBounds(RECT {
-            left: 0,
-            top: 0,
-            right: bounce_w,
-            bottom: hi,
-        });
-        let _ = controller.SetBounds(RECT {
-            left: 0,
-            top: 0,
-            right: wi,
-            bottom: hi,
-        });
-        let _ = controller.SetIsVisible(true);
-        let _ = controller.NotifyParentWindowPositionChanged();
     });
+    settle_webview_surface(webview, x, y, w, h, true);
 }
 
 pub fn show_window_top(window: &Window) {

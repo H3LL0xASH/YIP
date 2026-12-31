@@ -15,6 +15,7 @@
   let lockedSlot = null;
   let lockedSlotIdx = null;
   let lockedVideoId = null;
+  let lockedPath = '';
   let pinnedSlotIdx = null;
   let slotPinUntil = 0;
   let scrollPinEl = null;
@@ -22,6 +23,9 @@
   let shortsResizeObs = null;
   let shortsLockStyleEl = null;
   let shortsFinishTimer = null;
+  let shortsLockGuard = null;
+  let shortsScrollBypass = 0;
+  let shortsRepinBusy = false;
 
   const PIP_STYLE_ID = 'yip-pip-style';
   const PIP_LOCK_STYLE_ID = 'yip-pip-lock-style';
@@ -90,21 +94,26 @@
       overflow-y: scroll !important;
       scroll-snap-type: none !important;
       scroll-behavior: auto !important;
+      background: #000 !important;
     }
     html.yip-pip-shorts #shorts-inner-container {
       gap: 0 !important;
       row-gap: 0 !important;
       margin: 0 !important;
       padding: 0 !important;
+      background: #000 !important;
     }
     html.yip-pip-shorts .reel-video-in-sequence-new,
     html.yip-pip-shorts .reel-video-in-sequence,
-    html.yip-pip-shorts ytd-reel-video-renderer {
+    html.yip-pip-shorts ytd-reel-video-renderer,
+    html.yip-pip-shorts #shorts-player,
+    html.yip-pip-shorts #reel-video-renderer {
       height: 100vh !important;
       min-height: 0 !important;
       max-height: 100vh !important;
       margin: 0 !important;
       padding: 0 !important;
+      background: #000 !important;
     }
 
     html.yip-pip-shorts body *:not(.yip-pip-active-video):not(#yip-edge-layer):not(#yip-edge-layer *):not(#navigation-button-up):not(#navigation-button-up *):not(#navigation-button-down):not(#navigation-button-down *) {
@@ -389,55 +398,291 @@
     return slots[idx] || document.getElementById(String(idx)) || null;
   };
 
-  const alignSlotByIdx = (idx) => {
+  const setScrollerScrollTop = (scroller, top) => {
+    if (!scroller) return;
+    shortsScrollBypass += 1;
+    try {
+      scroller.scrollTop = top;
+    } finally {
+      shortsScrollBypass -= 1;
+    }
+  };
+
+  const alignSlotElement = (slot) => {
     const scroller = getActiveShortsScroller();
-    if (!scroller || idx === null || idx === undefined || idx < 0) return;
+    if (!scroller || !slot || !slot.isConnected) return false;
+    const slotRect = slot.getBoundingClientRect();
+    const scrRect = scroller.getBoundingClientRect();
+    const targetTop = Math.max(0, Math.round(scroller.scrollTop + (slotRect.top - scrRect.top)));
+    if (Math.abs(scroller.scrollTop - targetTop) > 1) {
+      setScrollerScrollTop(scroller, targetTop);
+    }
+    return true;
+  };
+
+  const alignSlotByIdx = (idx) => {
+    if (idx === null || idx === undefined || idx < 0) return;
+    const slot = getSlotByIndex(idx);
+    if (slot && alignSlotElement(slot)) return;
+    const scroller = getActiveShortsScroller();
+    if (!scroller) return;
     const targetTop = Math.max(0, Math.round(idx * getShortsSlotStride(scroller)));
     if (Math.abs(scroller.scrollTop - targetTop) > 2) {
-      scroller.scrollTop = targetTop;
+      setScrollerScrollTop(scroller, targetTop);
     }
   };
 
   const alignSlot = (slot) => {
-    const scroller = getActiveShortsScroller();
-    if (!scroller) return;
+    if (alignSlotElement(slot)) return;
     const idx = getSlotIndex(slot);
-    if (idx !== null) {
-      alignSlotByIdx(idx);
-      return;
+    if (idx !== null) alignSlotByIdx(idx);
+  };
+
+  const isShortsPinBlocking = () =>
+    isShortsPage() &&
+    Date.now() < slotPinUntil &&
+    (pinnedSlotIdx !== null || lockedSlotIdx !== null || lockedSlot !== null);
+
+  const resolveLockedSlot = () => {
+    if (lockedSlot && lockedSlot.isConnected) {
+      const slots = getShortsSlots();
+      if (slots.includes(lockedSlot)) return lockedSlot;
     }
-    if (slot && document.body && document.body.contains(slot)) {
-      const slotRect = slot.getBoundingClientRect();
-      const scrRect = scroller.getBoundingClientRect();
-      const targetTop = Math.max(0, Math.round(scroller.scrollTop + (slotRect.top - scrRect.top)));
-      if (Math.abs(scroller.scrollTop - targetTop) > 2) {
-        scroller.scrollTop = targetTop;
-      }
+    const idx = Date.now() < slotPinUntil && pinnedSlotIdx !== null ? pinnedSlotIdx : lockedSlotIdx;
+    if (idx !== null && idx !== undefined) {
+      const slot = getSlotByIndex(idx);
+      if (slot) return slot;
     }
+    return lockedSlot && lockedSlot.isConnected ? lockedSlot : null;
   };
 
   const alignLockedSlot = () => {
-    const idx = Date.now() < slotPinUntil && pinnedSlotIdx !== null ? pinnedSlotIdx : lockedSlotIdx;
-    if (idx !== null && idx !== undefined) {
-      alignSlotByIdx(idx);
-      const slot = getSlotByIndex(idx);
-      if (slot) lockedSlot = slot;
+    const slot = resolveLockedSlot();
+    if (slot) {
+      lockedSlot = slot;
+      if (lockedSlotIdx === null || lockedSlotIdx === undefined) {
+        const liveIdx = getSlotIndex(slot);
+        if (liveIdx !== null) lockedSlotIdx = liveIdx;
+      }
+      alignSlotElement(slot);
       return;
     }
-    if (lockedSlot) alignSlot(lockedSlot);
+    const idx = Date.now() < slotPinUntil && pinnedSlotIdx !== null ? pinnedSlotIdx : lockedSlotIdx;
+    if (idx !== null && idx !== undefined) alignSlotByIdx(idx);
+  };
+
+  const restoreLockedShortUrl = (targetPath) => {
+    try {
+      const nativeReplace =
+        (shortsLockGuard && shortsLockGuard.nativeReplaceState) ||
+        History.prototype.replaceState;
+      nativeReplace.call(history, history.state, '', targetPath);
+    } catch (e) {}
+  };
+
+  const enforceLockedShortIdentity = () => {
+    if (!isShortsPinBlocking() || !isShortsPage() || !lockedVideoId) return;
+    const currentId = getShortId();
+    if (!currentId || currentId === lockedVideoId) return;
+    const targetPath =
+      lockedPath && lockedPath.indexOf('/shorts/' + lockedVideoId) === 0
+        ? lockedPath
+        : '/shorts/' + lockedVideoId;
+    restoreLockedShortUrl(targetPath);
+    alignLockedSlot();
+    try {
+      const sc = getActiveShortsScroller();
+      if (sc) sc.dispatchEvent(new Event('scroll'));
+    } catch (e) {}
+  };
+
+  const repinLockedSlot = () => {
+    if (shortsRepinBusy || !isShortsPinBlocking()) return;
+    shortsRepinBusy = true;
+    try {
+      enforceLockedShortIdentity();
+      alignLockedSlot();
+    } finally {
+      shortsRepinBusy = false;
+    }
   };
 
   const onShortsScrollPin = () => {
     if (!isShortsPage() || pinnedSlotIdx === null) return;
-    if (Date.now() < slotPinUntil) alignSlotByIdx(pinnedSlotIdx);
+    if (Date.now() < slotPinUntil) repinLockedSlot();
+  };
+
+  const isGuardedShortsNode = (el) => {
+    const guard = shortsLockGuard;
+    const scroller = guard && guard.scroller;
+    if (!scroller || !el) return false;
+    if (el === scroller) return true;
+    try {
+      return scroller.contains(el);
+    } catch (e) {
+      return false;
+    }
+  };
+
+  const bindShortsGuardScroller = (guard, scroller) => {
+    if (!guard || !scroller || guard.scroller === scroller) return;
+    if (guard.scroller) {
+      try {
+        if (guard.scrollerOwnDesc) {
+          Object.defineProperty(guard.scroller, 'scrollTop', guard.scrollerOwnDesc);
+        } else {
+          delete guard.scroller.scrollTop;
+        }
+      } catch (e) {}
+      guard.scroller = null;
+      guard.scrollerOwnDesc = null;
+    }
+    const protoDesc =
+      Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop') ||
+      Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop');
+    if (!protoDesc || !protoDesc.get || !protoDesc.set) return;
+    const ownDesc = Object.getOwnPropertyDescriptor(scroller, 'scrollTop');
+    try {
+      Object.defineProperty(scroller, 'scrollTop', {
+        configurable: true,
+        enumerable: ownDesc ? ownDesc.enumerable : protoDesc.enumerable,
+        get() {
+          return protoDesc.get.call(this);
+        },
+        set(value) {
+          if (isShortsPinBlocking() && shortsScrollBypass === 0) {
+            repinLockedSlot();
+            return;
+          }
+          protoDesc.set.call(this, value);
+        },
+      });
+      guard.scroller = scroller;
+      guard.scrollerOwnDesc = ownDesc || null;
+    } catch (e) {}
+  };
+
+  const installShortsLockGuard = () => {
+    if (!isShortsPage()) return;
+    if (!shortsLockGuard) {
+      const guard = {
+        scroller: null,
+        scrollerOwnDesc: null,
+        protoScrollTo: Element.prototype.scrollTo,
+        protoScrollBy: Element.prototype.scrollBy,
+        protoScrollIntoView: Element.prototype.scrollIntoView,
+        historyPush: history.pushState,
+        historyReplace: history.replaceState,
+        nativeReplaceState: History.prototype.replaceState,
+      };
+      guard.wrappedScrollTo = function (...args) {
+        if (isShortsPinBlocking() && shortsScrollBypass === 0 && isGuardedShortsNode(this)) {
+          repinLockedSlot();
+          return;
+        }
+        if (typeof guard.protoScrollTo === 'function') return guard.protoScrollTo.apply(this, args);
+      };
+      guard.wrappedScrollBy = function (...args) {
+        if (isShortsPinBlocking() && shortsScrollBypass === 0 && isGuardedShortsNode(this)) {
+          repinLockedSlot();
+          return;
+        }
+        if (typeof guard.protoScrollBy === 'function') return guard.protoScrollBy.apply(this, args);
+      };
+      guard.wrappedScrollIntoView = function (...args) {
+        if (isShortsPinBlocking() && isGuardedShortsNode(this)) {
+          repinLockedSlot();
+          return;
+        }
+        if (typeof guard.protoScrollIntoView === 'function') {
+          return guard.protoScrollIntoView.apply(this, args);
+        }
+      };
+      guard.blockShortHistory = (url) => {
+        if (!isShortsPinBlocking() || !lockedVideoId || url === undefined || url === null) return false;
+        let raw = url;
+        if (typeof raw !== 'string') {
+          try { raw = String(raw); } catch (e) { return false; }
+        }
+        if (!raw) return false;
+        try {
+          const target = new URL(raw, location.href);
+          const m = target.pathname.match(/^\/shorts\/([^/?#]+)/);
+          if (m && m[1] !== lockedVideoId) {
+            repinLockedSlot();
+            return true;
+          }
+        } catch (e) {}
+        return false;
+      };
+      guard.wrappedPushState = function (state, unused, url) {
+        if (guard.blockShortHistory(url)) return;
+        return guard.historyPush.apply(this, arguments);
+      };
+      guard.wrappedReplaceState = function (state, unused, url) {
+        if (guard.blockShortHistory(url)) return;
+        return guard.historyReplace.apply(this, arguments);
+      };
+      guard.navHandler = () => {
+        if (isShortsPinBlocking()) repinLockedSlot();
+      };
+      if (typeof guard.protoScrollTo === 'function') Element.prototype.scrollTo = guard.wrappedScrollTo;
+      if (typeof guard.protoScrollBy === 'function') Element.prototype.scrollBy = guard.wrappedScrollBy;
+      if (typeof guard.protoScrollIntoView === 'function') {
+        Element.prototype.scrollIntoView = guard.wrappedScrollIntoView;
+      }
+      history.pushState = guard.wrappedPushState;
+      history.replaceState = guard.wrappedReplaceState;
+      window.addEventListener('popstate', guard.navHandler);
+      document.addEventListener('yt-navigate-finish', guard.navHandler);
+      shortsLockGuard = guard;
+    }
+    bindShortsGuardScroller(shortsLockGuard, getActiveShortsScroller());
+  };
+
+  const uninstallShortsLockGuard = () => {
+    const guard = shortsLockGuard;
+    if (!guard) return;
+    shortsLockGuard = null;
+    if (guard.scroller) {
+      try {
+        if (guard.scrollerOwnDesc) {
+          Object.defineProperty(guard.scroller, 'scrollTop', guard.scrollerOwnDesc);
+        } else {
+          delete guard.scroller.scrollTop;
+        }
+      } catch (e) {}
+      guard.scroller = null;
+      guard.scrollerOwnDesc = null;
+    }
+    try {
+      if (Element.prototype.scrollTo === guard.wrappedScrollTo) {
+        Element.prototype.scrollTo = guard.protoScrollTo;
+      }
+      if (Element.prototype.scrollBy === guard.wrappedScrollBy) {
+        Element.prototype.scrollBy = guard.protoScrollBy;
+      }
+      if (Element.prototype.scrollIntoView === guard.wrappedScrollIntoView) {
+        Element.prototype.scrollIntoView = guard.protoScrollIntoView;
+      }
+      if (history.pushState === guard.wrappedPushState) history.pushState = guard.historyPush;
+      if (history.replaceState === guard.wrappedReplaceState) {
+        history.replaceState = guard.historyReplace;
+      }
+      window.removeEventListener('popstate', guard.navHandler);
+      document.removeEventListener('yt-navigate-finish', guard.navHandler);
+    } catch (e) {}
   };
 
   const attachScrollPin = () => {
     const scroller = getActiveShortsScroller();
-    if (!scroller || scroller === scrollPinEl) return;
-    if (scrollPinEl) scrollPinEl.removeEventListener('scroll', onShortsScrollPin);
-    scrollPinEl = scroller;
-    scrollPinEl.addEventListener('scroll', onShortsScrollPin, { passive: true });
+    if (!scroller) return;
+    if (scroller !== scrollPinEl) {
+      if (scrollPinEl) scrollPinEl.removeEventListener('scroll', onShortsScrollPin);
+      scrollPinEl = scroller;
+      scrollPinEl.addEventListener('scroll', onShortsScrollPin, { passive: true });
+    }
+    if (shortsLockGuard) bindShortsGuardScroller(shortsLockGuard, scroller);
   };
 
   const detachScrollPin = () => {
@@ -466,7 +711,8 @@
     if (shortsResizeObs) shortsResizeObs.disconnect();
     shortsResizeObs = new ResizeObserver(() => {
       if (isShortsPage() && (pipActive || Date.now() < slotPinUntil)) {
-        alignLockedSlot();
+        if (Date.now() < slotPinUntil) repinLockedSlot();
+        else alignLockedSlot();
       }
     });
     shortsResizeObs.observe(scroller);
@@ -481,7 +727,8 @@
 
   const onShortsResizePin = () => {
     if (isShortsPage() && (pipActive || Date.now() < slotPinUntil)) {
-      alignLockedSlot();
+      if (Date.now() < slotPinUntil) repinLockedSlot();
+      else alignLockedSlot();
     }
   };
 
@@ -492,6 +739,7 @@
         lockedSlot = slot;
         lockedSlotIdx = getSlotIndex(slot);
         lockedVideoId = getShortId();
+        lockedPath = location.pathname + location.search + location.hash;
       }
     }
   };
@@ -534,17 +782,22 @@
     const prevVideos = new Set(document.querySelectorAll('.' + PIP_VIDEO_CLS));
     const nextAncestors = new Set();
 
-    const target = onShorts
-      ? getActiveVideo()
-      : document.getElementById('movie_player') || getActiveVideo();
-
     if (onShorts) {
+      if (isShortsPinBlocking()) repinLockedSlot();
       const liveSlot = getActiveShortsSlot();
       if (liveSlot && Date.now() >= slotPinUntil && Date.now() >= shortNavBusyUntil) {
         lockedSlot = liveSlot;
         lockedSlotIdx = getSlotIndex(liveSlot);
         lockedVideoId = getShortId();
+        lockedPath = location.pathname + location.search + location.hash;
       }
+    }
+
+    const target = onShorts
+      ? getActiveVideo()
+      : document.getElementById('movie_player') || getActiveVideo();
+
+    if (onShorts) {
       for (const v of document.querySelectorAll('ytd-shorts video')) {
         if (v !== target && !v.paused) {
           try { v.pause(); } catch (e) {}
@@ -590,6 +843,7 @@
     shortNavBusyUntil = now + 520;
     slotPinUntil = 0;
     pinnedSlotIdx = null;
+    uninstallShortsLockGuard();
 
     const sc = getActiveShortsScroller();
     const beforeTop = sc ? sc.scrollTop : 0;
@@ -631,7 +885,7 @@
       }
       if (scNow) {
         const stride = getShortsSlotStride(scNow);
-        scNow.scrollTop = Math.max(0, Math.round(scNow.scrollTop + dir * stride));
+        setScrollerScrollTop(scNow, Math.max(0, Math.round(scNow.scrollTop + dir * stride)));
         try { scNow.dispatchEvent(new Event('scroll')); } catch (e) {}
         return;
       }
@@ -667,6 +921,7 @@
         lockedSlot = live;
         lockedSlotIdx = getSlotIndex(live);
         lockedVideoId = getShortId();
+        lockedPath = location.pathname + location.search + location.hash;
       }
       if (pipActive) {
         syncPipDom();
@@ -915,18 +1170,25 @@
       shortsFinishTimer = null;
     }
     if (isShortsPage()) {
-      const slot = getActiveShortsSlot();
+      const slot = getActiveShortsSlot() || resolveLockedSlot();
       const liveIdx = getSlotIndex(slot);
       if (liveIdx !== null) {
         lockedSlot = slot;
         lockedSlotIdx = liveIdx;
-        lockedVideoId = getShortId();
       }
+      const liveId = getShortId();
+      if (liveId) lockedVideoId = liveId;
+      if (lockedVideoId) lockedPath = location.pathname + location.search + location.hash;
       pinnedSlotIdx = lockedSlotIdx;
       slotPinUntil = Date.now() + PIP_PIN_MS;
       document.documentElement.classList.add('yip-pip-locking');
       attachShortsResizeObserver();
       attachScrollPin();
+      installShortsLockGuard();
+      alignLockedSlot();
+      enforceLockedShortIdentity();
+    } else {
+      uninstallShortsLockGuard();
     }
     if (entering) {
       pipActive = true;
@@ -963,7 +1225,9 @@
       reportAspect();
     }
     const pinNow = () => {
-      if (isShortsPage()) alignLockedSlot();
+      if (!isShortsPage()) return;
+      if (Date.now() < slotPinUntil) repinLockedSlot();
+      else alignLockedSlot();
     };
     pinNow();
     triggerPlayerResize();
@@ -972,7 +1236,7 @@
       pinNow();
       triggerPlayerResize();
     });
-    for (const delay of [80, 220, 420, 750, 1100, 1600]) {
+    for (const delay of [40, 120, 260, 420, 750, 1100, 1600, 2000]) {
       pipResizeTimers.push(setTimeout(() => {
         if (pipActive) syncPipDom();
         pinNow();
@@ -983,6 +1247,8 @@
     shortsFinishTimer = setTimeout(() => {
       pinNow();
       pinnedSlotIdx = null;
+      slotPinUntil = 0;
+      uninstallShortsLockGuard();
       detachScrollPin();
       if (document.documentElement) {
         document.documentElement.classList.remove('yip-pip-locking');

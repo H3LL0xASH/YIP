@@ -216,6 +216,12 @@ pub fn reset_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32, 
     imp::reset_webview_surface(webview, x, y, w, h, bg);
 }
 
+/// Re-asserts child webview bounds after window transitions and (when `hard`) forces the
+/// native compositor surface to rebuild without changing layout geometry.
+pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32, hard: bool) {
+    imp::settle_webview_surface(webview, x, y, w, h, hard);
+}
+
 /// Parses a direction string (`North`, `SouthEast`, `e`, `se`, etc.) into `ResizeDirection`.
 pub fn parse_resize_direction(name: &str) -> Option<ResizeDirection> {
     match name {

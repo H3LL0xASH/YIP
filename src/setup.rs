@@ -15,7 +15,7 @@ use crate::platform;
 use crate::shell::{
     clear_loading_status, enter_pip_internal, finish_initial_loading, handle_host_event,
     now_epoch_ms, position_drawer, relayout, schedule_relayout_settle, set_panel_internal,
-    spawn_filter_refresh, sync_page_flags,
+    spawn_filter_refresh, sync_page_flags, sync_window_flags,
 };
 use crate::state::{
     AppState, Panel, CHROME_LABEL, DRAWER_LABEL, DRAWER_WINDOW_LABEL, WINDOW_LABEL, YOUTUBE_LABEL,
@@ -451,7 +451,7 @@ fn bind_window_events(
                     }
                 };
                 if changed {
-                    sync_page_flags(&resize_app);
+                    sync_window_flags(&resize_app);
                     resize_state.emit_state(&resize_app);
                 }
             }

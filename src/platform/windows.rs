@@ -24,7 +24,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, RedrawWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW,
+    RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
 };
 use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, ReleaseCapture};
@@ -569,18 +569,25 @@ unsafe fn position_webview_container(
 }
 
 unsafe fn redraw_surface_tree(container: HWND, root: HWND) {
-    let flags = RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE;
+    // Skip RDW_ERASE on the WebView2 host to avoid flashing its HWND brush over Chromium.
     if !container.0.is_null() {
-        let _ = RedrawWindow(Some(container), None, None, flags);
+        let _ = RedrawWindow(
+            Some(container),
+            None,
+            None,
+            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
     }
     if !root.0.is_null() && root != container {
-        let _ = RedrawWindow(Some(root), None, None, flags);
+        let _ = RedrawWindow(
+            Some(root),
+            None,
+            None,
+            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE | RDW_FRAME,
+        );
     }
 }
 
-/// Post-transition checkpoint: re-asserts container/controller bounds synchronously, redraws
-/// the surface tree, and when `hard` is set forces a compositor rebuild (visibility toggle +
-/// 1px bounce) to recover from stale WebView2 swapchain state after PiP -> maximize.
 pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32, hard: bool) {
     let wi = w.max(1) as i32;
     let hi = h.max(1) as i32;
@@ -594,7 +601,6 @@ pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32,
             right: wi,
             bottom: hi,
         };
-        let _ = controller.SetBounds(desired);
         if hard {
             let focus = GetFocus();
             let had_focus = !focus.0.is_null()
@@ -606,9 +612,6 @@ pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32,
                 right: bounce_w,
                 bottom: hi,
             });
-            let _ = controller.SetBounds(desired);
-            // Toggling visibility forces WebView2 to recreate the compositor surface even when
-            // controller.Bounds() already reports the final size after SW_MAXIMIZE.
             let _ = controller.SetIsVisible(false);
             let _ = controller.SetBounds(desired);
             let _ = controller.SetIsVisible(true);
@@ -616,6 +619,7 @@ pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32,
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         } else {
+            let _ = controller.SetBounds(desired);
             let _ = controller.SetIsVisible(true);
         }
         let _ = controller.NotifyParentWindowPositionChanged();
@@ -683,6 +687,15 @@ pub fn maximize_window_sync(window: &Window) {
     let hwnd = HWND(raw_hwnd.0 as *mut core::ffi::c_void);
     unsafe {
         let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
 }
 

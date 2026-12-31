@@ -623,6 +623,11 @@
         if (guard.blockShortHistory(url)) return;
         return guard.historyReplace.apply(this, arguments);
       };
+      guard.popHandler = () => {
+        slotPinUntil = 0;
+        pinnedSlotIdx = null;
+        uninstallShortsLockGuard();
+      };
       guard.navHandler = () => {
         if (isShortsPinBlocking()) repinLockedSlot();
       };
@@ -633,7 +638,7 @@
       }
       history.pushState = guard.wrappedPushState;
       history.replaceState = guard.wrappedReplaceState;
-      window.addEventListener('popstate', guard.navHandler);
+      window.addEventListener('popstate', guard.popHandler);
       document.addEventListener('yt-navigate-finish', guard.navHandler);
       shortsLockGuard = guard;
     }
@@ -669,7 +674,7 @@
       if (history.replaceState === guard.wrappedReplaceState) {
         history.replaceState = guard.historyReplace;
       }
-      window.removeEventListener('popstate', guard.navHandler);
+      window.removeEventListener('popstate', guard.popHandler);
       document.removeEventListener('yt-navigate-finish', guard.navHandler);
     } catch (e) {}
   };

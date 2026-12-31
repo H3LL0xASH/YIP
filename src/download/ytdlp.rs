@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::diagnose::{download_error, is_invalid_filename_error, should_try_next_strategy};
-use super::metadata::{find_output, video_id};
-use super::process::{command_works, hide_console};
+use super::metadata::{cleanup_sidecars, find_output, video_id};
+use super::process::{command_works, command_works_cancelable, hide_console, kill_process_tree};
 use super::quality::DownloadQuality;
 use super::{DownloadUpdate, ToolSetupUpdate};
 use crate::app_data;
@@ -46,13 +46,40 @@ const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/downlo
 const MIN_BINARY_BYTES: u64 = 1_500_000;
 
 pub(crate) fn resolve() -> Result<PathBuf, String> {
+    let cancel = AtomicBool::new(false);
+    let pause = AtomicBool::new(false);
+    resolve_cancelable(&cancel, &pause)
+}
+
+pub(crate) fn resolve_cancelable(
+    cancel: &AtomicBool,
+    pause: &AtomicBool,
+) -> Result<PathBuf, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Download cancelled".to_owned());
+    }
+    if pause.load(Ordering::Relaxed) {
+        return Err("Download paused".to_owned());
+    }
     let dest = app_data::bin_dir().join(YTDLP_FILE);
-    if dest.is_file() && command_works(&dest, "--version") {
+    if dest.is_file() && command_works_cancelable(&dest, "--version", cancel, pause) {
         super::guard::lock_tool_file(&dest);
         return Ok(dest);
     }
-    if command_works(Path::new("yt-dlp"), "--version") {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Download cancelled".to_owned());
+    }
+    if pause.load(Ordering::Relaxed) {
+        return Err("Download paused".to_owned());
+    }
+    if command_works_cancelable(Path::new("yt-dlp"), "--version", cancel, pause) {
         return Ok(PathBuf::from("yt-dlp"));
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Download cancelled".to_owned());
+    }
+    if pause.load(Ordering::Relaxed) {
+        return Err("Download paused".to_owned());
     }
     Err("Downloader not installed yet".to_owned())
 }
@@ -194,6 +221,7 @@ struct DownloadStrategy {
     concurrent_fragments: &'static str,
     http_chunk_size: Option<&'static str>,
     force_ipv4: bool,
+    force_progressive: bool,
 }
 
 const DOWNLOAD_STRATEGIES: &[DownloadStrategy] = &[
@@ -204,6 +232,7 @@ const DOWNLOAD_STRATEGIES: &[DownloadStrategy] = &[
         concurrent_fragments: "8",
         http_chunk_size: Some("10M"),
         force_ipv4: false,
+        force_progressive: false,
     },
     DownloadStrategy {
         status: "Trying alternate method (2/3)…",
@@ -213,6 +242,7 @@ const DOWNLOAD_STRATEGIES: &[DownloadStrategy] = &[
         concurrent_fragments: "4",
         http_chunk_size: None,
         force_ipv4: false,
+        force_progressive: false,
     },
     DownloadStrategy {
         status: "Trying backup method (3/3)…",
@@ -221,6 +251,7 @@ const DOWNLOAD_STRATEGIES: &[DownloadStrategy] = &[
         concurrent_fragments: "1",
         http_chunk_size: None,
         force_ipv4: true,
+        force_progressive: true,
     },
 ];
 
@@ -236,8 +267,9 @@ pub(crate) fn download(
     fs::create_dir_all(folder)
         .map_err(|err| format!("Could not open the download folder: {err}"))?;
 
-    let tool = match resolve() {
+    let tool = match resolve_cancelable(cancel, pause) {
         Ok(path) => path,
+        Err(err) if err == "Download cancelled" || err == "Download paused" => return Err(err),
         Err(_) => {
             on_update(DownloadUpdate::Preparing(
                 "Setting up downloader (one-time)…".to_owned(),
@@ -318,7 +350,16 @@ pub(crate) fn download(
             match res {
                 Ok(()) => {
                     let id = video_id(url);
-                    let path = find_output(folder, id.as_deref(), quality_tag, started);
+                    let audio_only = quality == DownloadQuality::Audio;
+                    let path = find_output(folder, id.as_deref(), quality_tag, started, audio_only);
+                    if !audio_only && path.is_none() && !strategy.force_progressive {
+                        primary_err = "Video merge did not produce a playable video file.".to_owned();
+                        advance_strategy = true;
+                        break;
+                    }
+                    if let Some(vid_id) = id.as_deref() {
+                        cleanup_sidecars(folder, vid_id, quality_tag);
+                    }
                     on_update(DownloadUpdate::Finished { path, video_id: id });
                     return Ok(());
                 }
@@ -330,7 +371,10 @@ pub(crate) fn download(
                     if embed_thumb
                         && (lower.contains("embedthumbnail")
                             || lower.contains("thumbnail")
-                            || lower.contains("postprocessing"))
+                            || lower.contains("postprocessing")
+                            || lower.contains("ffprobe")
+                            || lower.contains("ffmpeg")
+                            || lower.contains("merger"))
                     {
                         embed_thumb = false;
                         match run_attempt(
@@ -350,7 +394,24 @@ pub(crate) fn download(
                         ) {
                             Ok(()) => {
                                 let id = video_id(url);
-                                let path = find_output(folder, id.as_deref(), quality_tag, started);
+                                let audio_only = quality == DownloadQuality::Audio;
+                                let path = find_output(
+                                    folder,
+                                    id.as_deref(),
+                                    quality_tag,
+                                    started,
+                                    audio_only,
+                                );
+                                if !audio_only && path.is_none() && !strategy.force_progressive {
+                                    primary_err =
+                                        "Video merge did not produce a playable video file."
+                                            .to_owned();
+                                    advance_strategy = true;
+                                    break;
+                                }
+                                if let Some(vid_id) = id.as_deref() {
+                                    cleanup_sidecars(folder, vid_id, quality_tag);
+                                }
                                 on_update(DownloadUpdate::Finished { path, video_id: id });
                                 return Ok(());
                             }
@@ -466,14 +527,24 @@ fn run_attempt(
         command.arg("--force-ipv4");
     }
     output_mode.apply(&mut command, quality_tag);
+    let use_merge = hd_tool.is_some()
+        && !strategy.force_progressive
+        && quality != DownloadQuality::Audio;
     command
         .arg("--format-sort")
         .arg("res,ext:mp4:m4a")
         .arg("-f")
-        .arg(format_selector(quality, hd_tool.is_some()));
+        .arg(format_selector(quality, use_merge));
+    if use_merge {
+        command.arg("--merge-output-format").arg("mp4");
+    }
     if let Some(hd_tool) = hd_tool {
-        command.arg("--ffmpeg-location").arg(hd_tool);
-        if embed_thumb {
+        let loc = hd_tool
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(hd_tool);
+        command.arg("--ffmpeg-location").arg(loc);
+        if embed_thumb && !strategy.force_progressive {
             command
                 .arg("--embed-thumbnail")
                 .arg("--convert-thumbnails")
@@ -502,7 +573,26 @@ fn run_attempt(
         .stdout
         .take()
         .ok_or_else(|| "The downloader did not start correctly.".to_owned())?;
-    let expect_merge = hd_tool.is_some() && quality != DownloadQuality::Audio;
+    let child_pid = child.id();
+    let watch_done = Arc::new(AtomicBool::new(false));
+    let wd = Arc::clone(&watch_done);
+    let wc = Arc::clone(cancel);
+    let wp = Arc::clone(pause);
+    // Kill the full process tree within ~40ms even while stdout is blocked on Working/Merging.
+    let watcher = std::thread::Builder::new()
+        .name("yip-dl-kill-watch".into())
+        .spawn(move || {
+            while !wd.load(Ordering::Acquire) {
+                if wc.load(Ordering::Relaxed) || wp.load(Ordering::Relaxed) {
+                    kill_process_tree(child_pid);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        })
+        .ok();
+
+    let expect_merge = use_merge;
     let mut stream_idx: u32 = 0;
     let mut max_pct: f32 = initial_pct.clamp(0.0, 97.0);
     let mut last_stage = String::new();
@@ -511,11 +601,13 @@ fn run_attempt(
     let mut paused = false;
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         if cancel.load(Ordering::Relaxed) {
+            kill_process_tree(child_pid);
             let _ = child.kill();
             cancelled = true;
             break;
         }
         if pause.load(Ordering::Relaxed) {
+            kill_process_tree(child_pid);
             let _ = child.kill();
             paused = true;
             break;
@@ -551,6 +643,10 @@ fn run_attempt(
         }
     }
 
+    watch_done.store(true, Ordering::Release);
+    if let Some(t) = watcher {
+        let _ = t.join();
+    }
     let status = child
         .wait()
         .map_err(|err| format!("The download was interrupted: {err}"))?;

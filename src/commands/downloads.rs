@@ -161,6 +161,8 @@ fn spawn_job_worker(
     let retry_url = url.clone();
     let retry_quality = quality.as_id().to_owned();
     let job_folder = folder.clone();
+    let cancel_cb = Arc::clone(&cancel);
+    let pause_cb = Arc::clone(&pause);
     download::spawn_download(
         url,
         quality,
@@ -170,13 +172,21 @@ fn spawn_job_worker(
         initial_pct,
         move |update| match update {
             DownloadUpdate::Preparing(msg) => {
+                if cancel_cb.load(Ordering::Relaxed) || pause_cb.load(Ordering::Relaxed) {
+                    return;
+                }
                 {
                     let mut g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(job) = g.downloads_active.iter_mut().find(|j| j.id == job_id) {
+                        if job.paused {
+                            return;
+                        }
                         job.processing = false;
                         job.status = msg.clone();
                         job.speed.clear();
                         job.eta.clear();
+                    } else {
+                        return;
                     }
                     g.status = msg;
                 }
@@ -188,17 +198,25 @@ fn spawn_job_worker(
                 eta,
                 status,
             } => {
+                if cancel_cb.load(Ordering::Relaxed) || pause_cb.load(Ordering::Relaxed) {
+                    return;
+                }
                 let pct = percent.clamp(0.0, 99.0);
                 {
                     let mut g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
                     let mut shown_pct = pct;
                     if let Some(job) = g.downloads_active.iter_mut().find(|j| j.id == job_id) {
+                        if job.paused {
+                            return;
+                        }
                         shown_pct = pct.max(job.percent.unwrap_or(0.0));
                         job.processing = false;
                         job.percent = Some(shown_pct);
                         job.speed = speed.clone();
                         job.eta = eta.clone();
                         job.status = status.clone();
+                    } else {
+                        return;
                     }
                     let running_count = g.downloads_active.iter().filter(|j| !j.paused).count();
                     if g.batch_total > 1 {
@@ -221,14 +239,22 @@ fn spawn_job_worker(
                 st.emit_state(&handle);
             }
             DownloadUpdate::Processing(msg) => {
+                if cancel_cb.load(Ordering::Relaxed) || pause_cb.load(Ordering::Relaxed) {
+                    return;
+                }
                 {
                     let mut g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(job) = g.downloads_active.iter_mut().find(|j| j.id == job_id) {
+                        if job.paused {
+                            return;
+                        }
                         job.processing = true;
                         job.percent = Some(job.percent.unwrap_or(98.0).max(98.0));
                         job.speed.clear();
                         job.eta.clear();
                         job.status = msg.clone();
+                    } else {
+                        return;
                     }
                     g.status = if g.batch_total > 1 {
                         format!("{msg} · {}/{}", g.batch_done, g.batch_total)
@@ -290,37 +316,58 @@ fn spawn_job_worker(
             DownloadUpdate::Failed(err) => {
                 let (was_cancelled, was_paused) = {
                     let g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    let cancel_flag = g
-                        .download_controls
-                        .get(&job_id)
-                        .is_some_and(|c| c.cancel.load(Ordering::Relaxed));
-                    (err == "Download cancelled" || cancel_flag, err == "Download paused")
+                    let cancel_flag = cancel_cb.load(Ordering::Relaxed)
+                        || g.download_controls
+                            .get(&job_id)
+                            .is_some_and(|c| c.cancel.load(Ordering::Relaxed));
+                    let pause_flag = pause_cb.load(Ordering::Relaxed)
+                        || g.download_controls
+                            .get(&job_id)
+                            .is_some_and(|c| c.pause.load(Ordering::Relaxed));
+                    (err == "Download cancelled" || cancel_flag, err == "Download paused" || pause_flag)
                 };
                 if was_cancelled {
-                    {
+                    let removed = {
                         let mut g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        let before = g.downloads_active.len();
                         g.downloads_active.retain(|j| j.id != job_id);
                         g.download_controls.remove(&job_id);
-                        note_job_removed(&mut g);
-                        persist_paused_jobs(&g);
-                    }
-                    download::cleanup_partials(&job_folder, &vid, quality.file_tag());
-                    st.notify_download(&handle, "Download cancelled");
-                } else if was_paused {
-                    {
-                        let mut g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(job) = g.downloads_active.iter_mut().find(|j| j.id == job_id) {
-                            job.paused = true;
-                            job.processing = false;
-                            job.speed.clear();
-                            job.eta.clear();
-                            job.status = "Paused".to_owned();
+                        if g.downloads_active.len() != before {
+                            note_job_removed(&mut g);
+                            persist_paused_jobs(&g);
+                            true
+                        } else {
+                            false
                         }
-                        g.download_controls.remove(&job_id);
-                        note_job_removed(&mut g);
-                        persist_paused_jobs(&g);
+                    };
+                    download::cleanup_partials(&job_folder, &vid, quality.file_tag());
+                    if removed {
+                        st.notify_download(&handle, "Download cancelled");
                     }
-                    st.notify_download(&handle, "Download paused");
+                } else if was_paused {
+                    let changed = {
+                        let mut g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        let had_ctrl = g.download_controls.remove(&job_id).is_some();
+                        let mut updated = false;
+                        if let Some(job) = g.downloads_active.iter_mut().find(|j| j.id == job_id) {
+                            if !job.paused {
+                                job.paused = true;
+                                job.processing = false;
+                                job.speed.clear();
+                                job.eta.clear();
+                                job.status = "Paused".to_owned();
+                                updated = true;
+                            }
+                        }
+                        if updated || had_ctrl {
+                            note_job_removed(&mut g);
+                            persist_paused_jobs(&g);
+                        }
+                        updated
+                    };
+                    if changed {
+                        st.notify_download(&handle, "Download paused");
+                    }
                 } else {
                     let diag = download::diagnose_error(&err);
                     download::log_download_error(diag.code, quality.label(), &vid, &err);
@@ -589,24 +636,28 @@ pub fn delete_downloaded_file(app: AppHandle, state: State<'_, ManagedState>, pa
 pub fn pause_download(app: AppHandle, state: State<'_, ManagedState>, job_id: u64) {
     let changed = {
         let mut g = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let can_pause = g
+        let Some(pos) = g
             .downloads_active
             .iter()
-            .any(|j| j.id == job_id && !j.paused && !j.processing);
-        if !can_pause {
-            false
-        } else if let Some(ctrl) = g.download_controls.get(&job_id) {
+            .position(|j| j.id == job_id && !j.paused)
+        else {
+            return;
+        };
+        if let Some(ctrl) = g.download_controls.remove(&job_id) {
             ctrl.pause.store(true, Ordering::Relaxed);
-            if let Some(job) = g.downloads_active.iter_mut().find(|j| j.id == job_id) {
-                job.status = "Pausing…".to_owned();
-            }
-            true
-        } else {
-            false
         }
+        let job = &mut g.downloads_active[pos];
+        job.paused = true;
+        job.processing = false;
+        job.speed.clear();
+        job.eta.clear();
+        job.status = "Paused".to_owned();
+        note_job_removed(&mut g);
+        persist_paused_jobs(&g);
+        true
     };
     if changed {
-        state.emit_state(&app);
+        state.notify_download(&app, "Download paused");
     }
 }
 
@@ -688,11 +739,12 @@ pub fn resume_download(app: AppHandle, state: State<'_, ManagedState>, job_id: u
 pub fn cancel_download(app: AppHandle, state: State<'_, ManagedState>, job_id: u64) {
     let cleanup = {
         let mut g = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(ctrl) = g.download_controls.get(&job_id) {
+        if let Some(ctrl) = g.download_controls.remove(&job_id) {
             ctrl.cancel.store(true, Ordering::Relaxed);
-            None
-        } else if let Some(pos) = g.downloads_active.iter().position(|j| j.id == job_id) {
+        }
+        if let Some(pos) = g.downloads_active.iter().position(|j| j.id == job_id) {
             let job = g.downloads_active.remove(pos);
+            note_job_removed(&mut g);
             persist_paused_jobs(&g);
             let tag = DownloadQuality::from_id(&job.quality_id).map(|q| q.file_tag());
             Some((job.folder, job.video_id, tag))
@@ -700,11 +752,16 @@ pub fn cancel_download(app: AppHandle, state: State<'_, ManagedState>, job_id: u
             None
         }
     };
-    if let Some((folder, vid, Some(tag))) = cleanup {
-        download::cleanup_partials(&folder, &vid, tag);
+    if let Some((folder, vid, tag)) = cleanup {
         state.notify_download(&app, "Download cancelled");
-    } else if cleanup.is_some() {
-        state.notify_download(&app, "Download cancelled");
+        if let Some(tag) = tag {
+            let _ = std::thread::Builder::new()
+                .name("yip-dl-cancel-clean".into())
+                .spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    download::cleanup_partials(&folder, &vid, tag);
+                });
+        }
     }
 }
 

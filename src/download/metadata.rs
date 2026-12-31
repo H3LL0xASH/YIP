@@ -37,33 +37,46 @@ pub(crate) fn probe_sizes(url: &str, hd_merge: bool) -> Result<VideoSizes, Strin
     let tool = resolve()?;
     let id = video_id(url).unwrap_or_default();
 
-    let mut command = Command::new(&tool);
-    command
-        .env("PYTHONUTF8", "1")
-        .env("PYTHONIOENCODING", "utf-8")
-        .arg("--ignore-config")
-        .arg("--no-playlist")
-        .arg("--no-warnings")
-        .arg("--no-colors")
-        .arg("--encoding")
-        .arg("utf-8")
-        .arg("-J")
-        .arg("--no-download")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    hide_console(&mut command);
+    let attempts: &[&[&str]] = &[
+        &[],
+        &["--no-cache-dir", "--extractor-args", "youtube:player_client=android,mweb,web"],
+    ];
+    let mut last_err = "Could not read video sizes".to_owned();
+    for extra in attempts {
+        let mut command = Command::new(&tool);
+        command
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONIOENCODING", "utf-8")
+            .arg("--ignore-config")
+            .arg("--no-playlist")
+            .arg("--no-warnings")
+            .arg("--no-colors")
+            .arg("--encoding")
+            .arg("utf-8")
+            .arg("-J")
+            .arg("--no-download");
+        for a in *extra {
+            command.arg(a);
+        }
+        command
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        hide_console(&mut command);
 
-    let output = command
-        .output()
-        .map_err(|err| format!("Could not read video sizes: {err}"))?;
-    if !output.status.success() {
-        return Err("Could not read video sizes".to_owned());
+        match command.output() {
+            Ok(output) if output.status.success() => {
+                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
+                    return Ok(parse_sizes_json(&json, &id, hd_merge));
+                }
+                last_err = "Invalid video metadata".to_owned();
+            }
+            Ok(_) => last_err = "Could not read video sizes".to_owned(),
+            Err(err) => last_err = format!("Could not read video sizes: {err}"),
+        }
     }
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|err| format!("Invalid video metadata: {err}"))?;
-    Ok(parse_sizes_json(&json, &id, hd_merge))
+    Err(last_err)
 }
 
 fn parse_sizes_json(json: &serde_json::Value, id: &str, hd_merge: bool) -> VideoSizes {
@@ -162,6 +175,29 @@ fn parse_sizes_json(json: &serde_json::Value, id: &str, hd_merge: bool) -> Video
     }
 }
 
+fn is_stream_fragment_name(lower: &str) -> bool {
+    let Some(dot_ext) = lower.rfind('.') else {
+        return false;
+    };
+    let stem = &lower[..dot_ext];
+    let Some(dot_f) = stem.rfind(".f") else {
+        return false;
+    };
+    let digits = &stem[dot_f + 2..];
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_audio_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "m4a" | "mp3" | "opus" | "aac" | "flac" | "wav" | "ogg" | "weba"
+    )
+}
+
+fn is_video_ext(ext: &str) -> bool {
+    matches!(ext, "mp4" | "mkv" | "webm" | "mov" | "m4v")
+}
+
 pub(crate) fn cleanup_partials(folder: &Path, video_id: &str, quality_tag: &str) {
     if video_id.is_empty() {
         return;
@@ -184,8 +220,43 @@ pub(crate) fn cleanup_partials(folder: &Path, video_id: &str, quality_tag: &str)
         let is_temp = lower.ends_with(".part")
             || lower.contains(".part-frag")
             || lower.ends_with(".ytdl")
-            || lower.ends_with(".temp");
+            || lower.ends_with(".temp")
+            || lower.ends_with(".webp")
+            || lower.ends_with(".jpg")
+            || lower.ends_with(".jpeg")
+            || lower.ends_with(".png")
+            || is_stream_fragment_name(&lower);
         if is_temp {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+pub(crate) fn cleanup_sidecars(folder: &Path, video_id: &str, quality_tag: &str) {
+    if video_id.is_empty() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    let exact_frag = format!("[{video_id}] [{quality_tag}]");
+    let id_only_frag = format!("{video_id} [{quality_tag}].");
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.contains(&exact_frag) && !name.starts_with(&id_only_frag) {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".webp")
+            || lower.ends_with(".jpg")
+            || lower.ends_with(".jpeg")
+            || lower.ends_with(".png")
+            || is_stream_fragment_name(&lower)
+        {
             let _ = fs::remove_file(&path);
         }
     }
@@ -196,6 +267,7 @@ pub(crate) fn find_output(
     id: Option<&str>,
     quality_tag: &str,
     started: SystemTime,
+    audio_only: bool,
 ) -> Option<PathBuf> {
     let entries = fs::read_dir(folder).ok()?;
     let mut exact: Option<(SystemTime, PathBuf)> = None;
@@ -210,19 +282,30 @@ pub(crate) fn find_output(
         if !path.is_file() {
             continue;
         }
-        if path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
-            matches!(
-                ext.to_ascii_lowercase().as_str(),
-                "part" | "ytdl" | "temp" | "jpg" | "jpeg" | "png" | "webp"
-            )
-        }) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let lower = name.to_ascii_lowercase();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(
+            ext.as_str(),
+            "part" | "ytdl" | "temp" | "jpg" | "jpeg" | "png" | "webp"
+        ) || is_stream_fragment_name(&lower)
+        {
+            continue;
+        }
+        if audio_only && !is_audio_ext(&ext) {
+            continue;
+        }
+        if !audio_only && !is_video_ext(&ext) {
             continue;
         }
         let modified = entry
             .metadata()
             .and_then(|meta| meta.modified())
             .unwrap_or(SystemTime::UNIX_EPOCH);
-        let name = entry.file_name().to_string_lossy().into_owned();
         if let Some(id) = id {
             let exact_frag = format!("[{id}] [{quality_tag}]");
             let id_only_frag = format!("{id} [{quality_tag}].");
@@ -298,5 +381,36 @@ mod tests {
         assert_eq!(s720.p1080, None);
         assert!(s720.p720.is_some());
         assert_eq!(s720.p480, None);
+    }
+
+    #[test]
+    fn find_output_separates_video_audio_and_fragments() {
+        let dir = std::env::temp_dir().join(format!("yip-meta-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mp4 = dir.join("Song [abc123] [1080p].mp4");
+        let m4a = dir.join("Song [abc123] [1080p].m4a");
+        let frag = dir.join("Song [abc123] [1080p].f137.mp4");
+        let webp = dir.join("Song [abc123] [1080p].webp");
+        fs::write(&frag, b"f").unwrap();
+        fs::write(&mp4, b"v").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(&m4a, b"a").unwrap();
+        fs::write(&webp, b"w").unwrap();
+
+        let now = SystemTime::now();
+        assert_eq!(
+            find_output(&dir, Some("abc123"), "1080p", now, false).as_deref(),
+            Some(mp4.as_path())
+        );
+        assert_eq!(
+            find_output(&dir, Some("abc123"), "1080p", now, true).as_deref(),
+            Some(m4a.as_path())
+        );
+        cleanup_sidecars(&dir, "abc123", "1080p");
+        assert!(!webp.exists());
+        assert!(!frag.exists());
+        assert!(mp4.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

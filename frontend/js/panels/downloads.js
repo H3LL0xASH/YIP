@@ -74,8 +74,6 @@
           acts.appendChild(resumeBtn);
         } else {
           const pauseBtn = el('button', 'pill-btn sm', 'Pause');
-          pauseBtn.disabled = !!job.processing;
-          if (job.processing) pauseBtn.title = 'Cannot pause while compiling file';
           pauseBtn.addEventListener('click', () => invoke('pause_download', { jobId: job.id }));
           acts.appendChild(pauseBtn);
         }

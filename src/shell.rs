@@ -153,7 +153,7 @@ fn schedule_relayout_settle_internal(app: &AppHandle, repair_surface: bool) {
                         return;
                     }
                     relayout(&h, true);
-                    if repair_surface && matches!(idx, 2 | 4 | 6) {
+                    if repair_surface && matches!(idx, 1 | 2 | 4 | 6) {
                         if let (Some(window), Some(yt)) =
                             (h.get_window(WINDOW_LABEL), h.get_webview(YOUTUBE_LABEL))
                         {
@@ -175,14 +175,23 @@ fn schedule_relayout_settle_internal(app: &AppHandle, repair_surface: bool) {
                                 let py = (rect.y * scale).round() as i32;
                                 let pw = (rect.w * scale).round().max(1.0) as u32;
                                 let ph = (rect.h * scale).round().max(1.0) as u32;
-                                platform::settle_webview_surface(
-                                    &yt,
-                                    px,
-                                    py,
-                                    pw,
-                                    ph,
-                                    idx == 2,
-                                );
+                                if idx == 1 {
+                                    // Separate hide+shrink (100ms) from show+expand (180ms) across
+                                    // Chromium's IPC loop so WebView2 rebuilds the DComp surface.
+                                    platform::set_webview_hidden_bounce(&yt, px, py, pw, ph);
+                                } else {
+                                    platform::settle_webview_surface(
+                                        &yt,
+                                        px,
+                                        py,
+                                        pw,
+                                        ph,
+                                        false,
+                                    );
+                                    if idx == 2 {
+                                        let _ = yt.set_focus();
+                                    }
+                                }
                             }
                         }
                     }
@@ -323,6 +332,11 @@ pub fn set_panel_internal(app: &AppHandle, state: &Arc<AppState>, panel: Option<
 }
 
 pub fn apply_theme_mode(app: &AppHandle, state: &Arc<AppState>, mode: ThemeMode) {
+    // Apply window theme BEFORE reading `window.theme()` so switching from Light/Dark
+    // back to System resolves the actual OS theme instead of the stale forced value.
+    if let Some(window) = app.get_window(WINDOW_LABEL) {
+        let _ = window.set_theme(mode.to_tauri_theme());
+    }
     let system_dark = app
         .get_window(WINDOW_LABEL)
         .and_then(|w| w.theme().ok())
@@ -347,7 +361,6 @@ pub fn apply_theme_mode(app: &AppHandle, state: &Arc<AppState>, mode: ThemeMode)
             .is_some()
     };
     if let Some(window) = app.get_window(WINDOW_LABEL) {
-        let _ = window.set_theme(mode.to_tauri_theme());
         if !in_pip {
             let _ = window.set_background_color(Some(Color(r, g, b, 255)));
         }
@@ -368,7 +381,7 @@ pub fn apply_theme_mode(app: &AppHandle, state: &Arc<AppState>, mode: ThemeMode)
             let _ = yt.set_background_color(Some(Color(0, 0, 0, 255)));
         }
     }
-    state.emit_state(app);
+    state.emit_state_all(app);
 }
 
 pub fn exit_pip_internal(app: &AppHandle, state: &Arc<AppState>, maximize: bool) {
@@ -605,6 +618,7 @@ pub fn enter_fullscreen_internal(app: &AppHandle, state: &Arc<AppState>) {
     relayout(app, true);
     schedule_relayout_settle(app);
     if let Some(yt) = app.get_webview(YOUTUBE_LABEL) {
+        platform::set_webview_visible(&yt, true);
         let _ = yt.set_focus();
     }
 }

@@ -132,6 +132,10 @@ pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32,
     sync_webview_bounds(webview, x, y, w, h);
 }
 
+pub fn set_webview_hidden_bounce(webview: &Webview, x: i32, y: i32, w: u32, h: u32) {
+    sync_webview_bounds(webview, x, y, w, h);
+}
+
 pub fn attach_browser_hooks(
     webview: &Webview,
     _adblock: Arc<AdblockState>,

@@ -68,7 +68,7 @@ jobs:
     needs: test
     runs-on: ${{ matrix.os }}
     permissions:
-      contents: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -94,10 +94,82 @@ jobs:
         with:
           shared-key: build-${{ matrix.target }}
 
+      - name: Compute release version and prerelease flag
+        id: meta
+        shell: bash
+        run: |
+          raw="${GITHUB_REF_NAME:-}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            base="${raw#v}"
+            ver="${base%%-*}"
+            if [[ "$raw" =~ -(alpha|beta|rc) ]]; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            ver="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
+            ver="${ver%%-*}"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Tauri bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --target ${{ matrix.target }}
+
+      - name: Stage cleanly named assets
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $label = "${{ matrix.label }}"
+          $target = "${{ matrix.target }}"
+          $out = "dist"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          $exe = "target/$target/release/yip.exe"
+          if (Test-Path $exe) {
+            Copy-Item $exe "$out/yip-$ver-$label.exe" -Force
+          }
+
+          $nsis = Get-ChildItem "target/$target/release/bundle/nsis" -Filter '*-setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($nsis) {
+            Copy-Item $nsis.FullName "$out/yip-$ver-$label-setup.exe" -Force
+          }
+
+          $msi = Get-ChildItem "target/$target/release/bundle/msi" -Filter '*.msi' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($msi) {
+            Copy-Item $msi.FullName "$out/yip-$ver-$label.msi" -Force
+          }
+
+          Get-ChildItem $out | Select-Object Name, Length
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: yip-${{ steps.meta.outputs.version }}-${{ matrix.label }}
+          if-no-files-found: warn
+          path: dist/*
+
+  release:
+    name: Draft GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
       - name: Detect prerelease tag
         id: meta
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
         run: |
           if [[ "${GITHUB_REF_NAME}" =~ -(alpha|beta|rc) ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
@@ -105,32 +177,11 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Tauri bundles
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create or update draft release
+        uses: softprops/action-gh-release@v2
         with:
-          args: --target ${{ matrix.target }}
-
-      - name: Build & attach release assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "YIP ${{ github.ref_name }}"
-          releaseBody: "Automated Windows builds (x64 & ARM64) for YIP ${{ github.ref_name }}."
-          releaseDraft: true
+          name: "YIP ${{ github.ref_name }}"
+          body: "Automated Windows builds (x64 & ARM64) for YIP ${{ github.ref_name }}."
+          draft: true
           prerelease: ${{ steps.meta.outputs.prerelease }}
-          args: --target ${{ matrix.target }}
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: yip-${{ matrix.label }}
-          if-no-files-found: warn
-          path: |
-            target/${{ matrix.target }}/release/yip.exe
-            target/${{ matrix.target }}/release/bundle/**/*
+          files: release-assets/*

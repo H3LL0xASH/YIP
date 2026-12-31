@@ -295,6 +295,13 @@
   // Light safety check for player attachment on slow SPA loads (2.5s vs old 500ms).
   setInterval(() => {
     ensurePlayerObserver();
+    if (isYouTubeHost() && window.__yipDesiredDark !== undefined && window.__yipDesiredDark !== null) {
+      const wantDark = !!window.__yipDesiredDark;
+      const root = document.documentElement;
+      if (root && root.hasAttribute('dark') !== wantDark) {
+        applyThemeAttrs(wantDark);
+      }
+    }
     reportNavAndTitle();
     reportPlayback();
     reportAspect();

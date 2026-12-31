@@ -1302,6 +1302,12 @@
         syncPipDom();
         reportAspect();
       } catch (e) {}
+    } else if (!isShortsPage()) {
+      // Remove Watch PiP CSS before maximizing so the player never flashes fullscreen.
+      pipActive = false;
+      installPipUi();
+      syncEdgeLayer();
+      triggerPlayerResize();
     }
     return {
       slotId: lockedSlotIdx,

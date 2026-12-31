@@ -23,6 +23,8 @@ const FFMPEG_ZIP_URL: &str =
     "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 #[cfg(target_os = "windows")]
 pub const FFMPEG_FILE: &str = "ffmpeg.exe";
+#[cfg(target_os = "windows")]
+const FFPROBE_FILE: &str = "ffprobe.exe";
 #[cfg(not(target_os = "windows"))]
 pub const FFMPEG_FILE: &str = "ffmpeg";
 
@@ -74,6 +76,13 @@ pub(crate) fn install(on_update: impl Fn(ToolSetupUpdate)) -> Result<PathBuf, St
                     super::guard::lock_tool_file(&dest);
                 }
                 return Err(err);
+            }
+            if let Some(probe_src) = find_named(&extract, FFPROBE_FILE, 0) {
+                let probe_dest = bin.join(FFPROBE_FILE);
+                super::guard::unlock_tool_file(&probe_dest);
+                if place_binary(&probe_src, &probe_dest).is_ok() {
+                    super::guard::lock_tool_file(&probe_dest);
+                }
             }
             Ok(dest)
         });
@@ -187,6 +196,11 @@ fn run_hidden(command: &mut Command) -> bool {
 
 #[cfg(target_os = "windows")]
 fn find_ffmpeg(dir: &Path, depth: usize) -> Option<PathBuf> {
+    find_named(dir, FFMPEG_FILE, depth)
+}
+
+#[cfg(target_os = "windows")]
+fn find_named(dir: &Path, target: &str, depth: usize) -> Option<PathBuf> {
     if depth > 6 {
         return None;
     }
@@ -200,12 +214,12 @@ fn find_ffmpeg(dir: &Path, depth: usize) -> Option<PathBuf> {
             && path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.eq_ignore_ascii_case(FFMPEG_FILE))
+                .is_some_and(|n| n.eq_ignore_ascii_case(target))
         {
             return Some(path);
         }
     }
-    subdirs.into_iter().find_map(|d| find_ffmpeg(&d, depth + 1))
+    subdirs.into_iter().find_map(|d| find_named(&d, target, depth + 1))
 }
 
 #[cfg(target_os = "windows")]

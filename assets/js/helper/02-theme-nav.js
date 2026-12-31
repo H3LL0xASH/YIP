@@ -70,18 +70,58 @@
       opacity: 0 !important;
     }
     ytd-watch-metadata #description.ytd-watch-metadata,
-    ytd-watch-metadata #description-inner {
-      background-color: rgba(0, 0, 0, 0.05) !important;
+    ytd-watch-metadata #description-inner,
+    ytd-watch-metadata ytd-text-inline-expander#description-inline-expander {
+      background-color: #f2f2f2 !important;
       color: #0f0f0f !important;
+      transition: none !important;
+    }
+    ytd-watch-metadata #description:hover,
+    ytd-watch-metadata #description-inner:hover {
+      background-color: #e5e5e5 !important;
+    }
+    ytd-watch-metadata #description #expand,
+    ytd-watch-metadata #description #expand-sizer,
+    ytd-watch-metadata #description #collapse,
+    ytd-watch-metadata #description tp-yt-paper-button {
+      background-color: #f2f2f2 !important;
+      color: #0f0f0f !important;
+      transition: none !important;
+    }
+    ytd-watch-metadata #description:hover #expand,
+    ytd-watch-metadata #description:hover #expand-sizer,
+    ytd-watch-metadata #description:hover #collapse,
+    ytd-watch-metadata #description:hover tp-yt-paper-button {
+      background-color: #e5e5e5 !important;
     }
     ytd-watch-metadata h1, ytd-watch-metadata #title,
-    ytd-watch-metadata #channel-name a, ytd-watch-metadata #owner-sub-count,
-    ytd-watch-metadata #info-container, ytd-watch-info-text {
+    ytd-watch-metadata #channel-name,
+    ytd-watch-metadata #channel-name a,
+    ytd-watch-metadata #channel-name yt-formatted-string,
+    ytd-watch-metadata ytd-channel-name,
+    ytd-watch-metadata ytd-channel-name #text,
+    ytd-watch-metadata ytd-channel-name a,
+    ytd-watch-metadata ytd-video-owner-renderer #upload-info,
+    ytd-watch-metadata #description yt-attributed-string,
+    ytd-watch-metadata #description yt-formatted-string,
+    ytd-watch-metadata #description #snippet-text,
+    ytd-watch-metadata #description #attributed-snippet-text,
+    ytd-watch-metadata #description span.yt-core-attributed-string,
+    ytd-watch-metadata #description #info,
+    ytd-watch-metadata #description #info span,
+    ytd-watch-metadata #info-container,
+    ytd-watch-metadata ytd-watch-info-text {
       color: #0f0f0f !important;
+      transition: none !important;
     }
     ytd-watch-metadata #owner-sub-count,
-    ytd-watch-metadata #info-container {
+    ytd-watch-metadata #info-container #info,
+    ytd-watch-metadata #description yt-formatted-string.ytd-watch-info-text {
       color: #606060 !important;
+    }
+    ytd-watch-metadata #description a,
+    ytd-watch-metadata #description a span {
+      color: #065fd4 !important;
     }
     ytd-watch-metadata #subscribe-button-shape button,
     ytd-watch-metadata ytd-subscribe-button-renderer button {
@@ -179,17 +219,58 @@
       color: #f1f1f1 !important;
     }
     ytd-watch-metadata #description.ytd-watch-metadata,
-    ytd-watch-metadata #description-inner {
-      background-color: rgba(255, 255, 255, 0.1) !important;
+    ytd-watch-metadata #description-inner,
+    ytd-watch-metadata ytd-text-inline-expander#description-inline-expander {
+      background-color: #272727 !important;
       color: #f1f1f1 !important;
+      transition: none !important;
+    }
+    ytd-watch-metadata #description:hover,
+    ytd-watch-metadata #description-inner:hover {
+      background-color: #3a3a3a !important;
+    }
+    ytd-watch-metadata #description #expand,
+    ytd-watch-metadata #description #expand-sizer,
+    ytd-watch-metadata #description #collapse,
+    ytd-watch-metadata #description tp-yt-paper-button {
+      background-color: #272727 !important;
+      color: #f1f1f1 !important;
+      transition: none !important;
+    }
+    ytd-watch-metadata #description:hover #expand,
+    ytd-watch-metadata #description:hover #expand-sizer,
+    ytd-watch-metadata #description:hover #collapse,
+    ytd-watch-metadata #description:hover tp-yt-paper-button {
+      background-color: #3a3a3a !important;
     }
     ytd-watch-metadata h1, ytd-watch-metadata #title,
-    ytd-watch-metadata #channel-name a, ytd-watch-info-text {
+    ytd-watch-metadata #channel-name,
+    ytd-watch-metadata #channel-name a,
+    ytd-watch-metadata #channel-name yt-formatted-string,
+    ytd-watch-metadata ytd-channel-name,
+    ytd-watch-metadata ytd-channel-name #text,
+    ytd-watch-metadata ytd-channel-name a,
+    ytd-watch-metadata ytd-video-owner-renderer #upload-info,
+    ytd-watch-metadata #description yt-attributed-string,
+    ytd-watch-metadata #description yt-formatted-string,
+    ytd-watch-metadata #description #snippet-text,
+    ytd-watch-metadata #description #attributed-snippet-text,
+    ytd-watch-metadata #description span.yt-core-attributed-string,
+    ytd-watch-metadata #description #info,
+    ytd-watch-metadata #description #info span,
+    ytd-watch-metadata #info-container,
+    ytd-watch-metadata ytd-watch-info-text {
       color: #f1f1f1 !important;
+      transition: none !important;
     }
     ytd-watch-metadata #owner-sub-count,
-    ytd-watch-metadata #info-container {
+    ytd-watch-metadata #info-container #info,
+    ytd-watch-metadata #description yt-formatted-string.ytd-watch-info-text {
       color: #aaaaaa !important;
+    }
+    ytd-watch-metadata #description a,
+    ytd-watch-metadata #description a span {
+      color: #3ea6ff !important;
     }
     .ytSearchboxComponentInputBox {
       background-color: #121212 !important;
@@ -308,6 +389,9 @@
     }
   };
 
+  let themeRetryTimer = null;
+  let themeRetryTimer2 = null;
+
   window.__yipSetTheme = (dark) => {
     const want = !!dark;
     window.__yipDesiredDark = want;
@@ -318,7 +402,10 @@
     if (!isYouTubeHost()) return;
     writePrefTheme(want);
     applyThemeAttrs(want);
-    setTimeout(() => applyThemeAttrs(want), 120);
+    if (themeRetryTimer) clearTimeout(themeRetryTimer);
+    if (themeRetryTimer2) clearTimeout(themeRetryTimer2);
+    themeRetryTimer = setTimeout(() => applyThemeAttrs(!!window.__yipDesiredDark), 120);
+    themeRetryTimer2 = setTimeout(() => applyThemeAttrs(!!window.__yipDesiredDark), 450);
   };
 
   // Apply persisted theme immediately at document start so reloads never flash the wrong theme.

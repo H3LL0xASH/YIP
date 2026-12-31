@@ -223,6 +223,10 @@ pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32,
     imp::settle_webview_surface(webview, x, y, w, h, hard);
 }
 
+pub fn set_webview_hidden_bounce(webview: &Webview, x: i32, y: i32, w: u32, h: u32) {
+    imp::set_webview_hidden_bounce(webview, x, y, w, h);
+}
+
 /// Parses a direction string (`North`, `SouthEast`, `e`, `se`, etc.) into `ResizeDirection`.
 pub fn parse_resize_direction(name: &str) -> Option<ResizeDirection> {
     match name {

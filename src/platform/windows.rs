@@ -635,6 +635,24 @@ unsafe fn redraw_surface_tree(container: HWND, root: HWND) {
     }
 }
 
+// First half of an async IPC-separated bounce so WebView2 cannot coalesce hide+resize+show.
+pub fn set_webview_hidden_bounce(webview: &Webview, x: i32, y: i32, w: u32, h: u32) {
+    let wi = w.max(1) as i32;
+    let hi = h.max(1) as i32;
+    let bounce_w = wi.saturating_sub(1).max(1);
+    let _ = webview.with_webview(move |platform_wv| unsafe {
+        let controller = platform_wv.controller();
+        let _ = position_webview_container(&controller, x, y, wi, hi, true);
+        let _ = controller.SetIsVisible(false);
+        let _ = controller.SetBounds(RECT {
+            left: 0,
+            top: 0,
+            right: bounce_w,
+            bottom: hi,
+        });
+    });
+}
+
 pub fn settle_webview_surface(webview: &Webview, x: i32, y: i32, w: u32, h: u32, hard: bool) {
     let wi = w.max(1) as i32;
     let hi = h.max(1) as i32;

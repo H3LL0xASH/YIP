@@ -206,7 +206,10 @@
     brandWrap.appendChild(logoWrap);
     brandWrap.appendChild(el('span', 'about-brand', 'YIP'));
     aboutTop.appendChild(brandWrap);
-    aboutTop.appendChild(el('span', 'about-ver', `version ${s.version}`));
+    const verWrap = el('span', 'about-ver');
+    verWrap.appendChild(document.createTextNode(`version ${s.version}`));
+    verWrap.appendChild(el('sup', 'about-ver-tag', 'alpha'));
+    aboutTop.appendChild(verWrap);
     top.appendChild(aboutTop);
     top.appendChild(el('div', 'row-sub wrap', 'Lightweight YouTube desktop app with built-in ad blocking.'));
     aboutCard.appendChild(top);

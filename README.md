@@ -19,7 +19,7 @@ A fast, lightweight desktop app for watching YouTube without distractions.
 ## Requirements & Downloads
 
 - **Windows 10 / 11 (x64 or ARM64)** with Microsoft Edge WebView2 (already included on Windows 11 and most updated Windows 10 PCs; the installer fetches it automatically if missing).
-- Prebuilt Windows installers and executables are published on the GitHub **Releases** page.
+- Prebuilt **Alpha** Windows releases are published on the GitHub **Releases** page using clean filenames without stage suffixes (for example: `yip-0.2.0-windows-x64.exe`, `yip-0.2.0-windows-x64-setup.exe`, `yip-0.2.0-windows-x64.msi`, and `windows-arm64` equivalents).
 - *macOS and Linux builds are not published yet — see [`EXPERIMENTAL.md`](EXPERIMENTAL.md) for current status and the roadmap.*
 
 > **First-time downloads:** If `yt-dlp` or `ffmpeg` isn't already installed on your PC, the Downloads panel will prompt you to download them into YIP's app data folder once. You can update the downloader anytime in **Settings**.

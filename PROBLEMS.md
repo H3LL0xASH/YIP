@@ -1,12 +1,24 @@
 # Known Problems & Handoff Notes
 
-Latest update: stronger mitigations were added for issues 1–3 below. Static verification passed (`node --check` on the concatenated helper, `cargo check --offline`, and `cargo test --offline` with 36 tests), but the two intermittent defects still require live GUI reproduction/confirmation on Windows 10/11 with WebView2.
+Latest live-verified fixes (Windows 11 / WebView2 debug probes `task-2531` and `task-2550`):
 
-### Latest mitigation delta
+1. **Shorts switching main window <-> PiP — FIXED (live-verified):**
+   - Root cause: resizing `#shorts-container` while sibling `.reel-video-in-sequence-new` slots remained in layout changed `scrollTop / slotHeight` and triggered native `scroll` events, moving `#shorts-player` to an adjacent slot (`2 -> 1` on enter, `2 -> 3` on exit) even when `history.replaceState` and `scrollTop` setters were blocked.
+   - Fix in [03-pip.js](assets/js/helper/03-pip.js): `html.yip-pip-locking` now hides all sibling slots (`display: none !important`) and sets `overflow: hidden` during enter/exit resize, suppresses capture-phase `scroll`/`scrollend` events (`blockLockedScrollEvent`), spoofs `scroller.scrollTop` getter to `lockedSlotIdx * clientHeight` while isolated, and atomically restores `scrollTop` in the same JS turn sibling slots reappear (`releaseShortsIsolation`).
+   - Verified across enter PiP, exit normal, and exit maximized: exact same `spSlotId`, video ID, and `blob:` `currentSrc` held (`bKY372gwZB8` slot `2` in `task-2531`; `LohSq3RTJq0` slot `13` in `task-2550`).
+   - Follow-up note: inside `task-2550`, clicking YouTube's `#navigation-button-down` inside PiP once skipped `slot 1 -> slot 13` (separate YouTube feed behavior, though exit still preserved `slot 13` cleanly).
 
-1. **Shorts identity lock:** `03-pip.js` keeps `b6c32c7`'s bounded transition lock (`PIP_PIN_MS = 2200`) pinning by slot geometry, blocking competing `scrollTo`/`scrollBy`/`scrollIntoView`/`scrollTop` mutations and `/shorts/<other>` history updates, and re-aligning if YouTube still switches. Review follow-up: `popstate` now releases the lock instead of re-pinning so explicit Back/Forward (`Alt+Left`) works during the transition window, while `replaceState`/`pushState` remain guarded.
-2. **PiP exit surface repair:** `windows.rs` keeps `settle_webview_surface` (`SetBounds` bounce, `SetIsVisible(false -> true)` with focus preservation, `NotifyParentWindowPositionChanged`, and `RedrawWindow`) and `shell.rs` keeps `g.maximized = true` + `schedule_relayout_settle_repair` (`180/480/950 ms`). Review follow-ups: removed `RDW_ERASE` from the WebView2 container (kept `RDW_ERASE | RDW_FRAME` on `root` only), dropped redundant `SetBounds(desired)` calls, added `SWP_FRAMECHANGED` after `ShowWindow(SW_MAXIMIZE)`, and changed `WindowEvent::Resized` in `setup.rs` from `sync_page_flags` to `sync_window_flags` so OS resize events cannot race `__yipSetPip` mid-transition.
-3. **Shorts 9:16 backdrop:** `03-pip.js` forces black backgrounds on the Shorts scroller, inner container, slots, player shell, and renderer in addition to the active video. A baked-in light bar in a reposted Short will still appear because it is part of the video pixels; live confirmation on a true full-bleed 9:16 Short remains required.
+2. **Title-bar Shorts `^`/`v` arrows (and SVG sun/moon/restore icons) — FIXED (live-verified):**
+   - Root cause: assigning `svgEl.hidden = false` in JS does **not** remove the `hidden` attribute on `SVGElement` in WebView2, so `[hidden] { display: none !important; }` kept `icon-prev-short` at `display: none` (`prevShortHidden: false, prevShortDisplay: "none"` in `task-2495`).
+   - Fix in [titlebar.js](frontend/js/titlebar.js) & [core.js](frontend/js/core.js): switched all `<svg>` toggles to `toggleAttribute('hidden', ...)`. Live probe verified `prevShortDisplay: "block"`, `btnPrevDisplay: "flex"`, `btnPrevTitle: "Previous Short"`.
+
+3. **Unmaximized window not resizable — FIXED (live-verified geometry):**
+   - Root cause: `chrome` and `youtube` covered 100% of the borderless client area, so Windows never delivered `WM_NCHITTEST` to the main HWND.
+   - Fix in [layout.rs](src/layout.rs), [shell.rs](src/shell.rs), [setup.rs](src/setup.rs), and [windows.rs](src/platform/windows.rs): added `frame_inset` (`4px` normal, `3px` PiP, `0px` maximized/fullscreen) and handled `WM_NCHITTEST` directly in `pip_wndproc` (`7px` edge / `14px` corner). Live probe verified exact `5px` physical inset on normal, `4px` on PiP, and `0px` on maximized.
+
+4. **PiP -> full window `~384x216` viewport glitch:**
+   - Mitigated by `settle_webview_surface` (`SetBounds` bounce, `SetIsVisible(false -> true)` with focus preservation, `RedrawWindow` without `RDW_ERASE` on container), `SWP_FRAMECHANGED` after `ShowWindow(SW_MAXIMIZE)`, `g.maximized = true`, and `sync_window_flags` on `WindowEvent::Resized`.
+   - Live probes showed clean `1920x980` maximized bounds every run; if it ever recurs intermittently, follow the diagnostic checks in section 2 below.
 
 Original notes follow for context.
 

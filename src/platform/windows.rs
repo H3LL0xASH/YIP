@@ -31,15 +31,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, ReleaseCapture};
 use windows::Win32::UI::Shell::{SHCreateMemStream, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, GetAncestor, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowPlacement, GetWindowThreadProcessId, IsChild, PostMessageW,
-    SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, ShowWindow, GA_ROOT, GWLP_WNDPROC,
-    GWL_STYLE, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP,
-    HTTOPLEFT, HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SWP_FRAMECHANGED,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
-    SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL, WINDOWPLACEMENT, WMSZ_BOTTOM,
-    WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT,
-    WMSZ_TOPRIGHT, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCLBUTTONDOWN, WM_SIZING, WNDPROC,
-    WS_CAPTION, WS_MAXIMIZE, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
+    GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsChild,
+    IsZoomed, PostMessageW, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, ShowWindow,
+    GA_ROOT, GWLP_WNDPROC, GWL_STYLE, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT,
+    HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
+    SWP_FRAMECHANGED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL,
+    WINDOWPLACEMENT, WMSZ_BOTTOM, WMSZ_BOTTOMLEFT, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT,
+    WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCHITTEST,
+    WM_NCLBUTTONDOWN, WM_SIZING, WNDPROC, WS_CAPTION, WS_MAXIMIZE, WS_POPUP, WS_THICKFRAME,
+    WS_VISIBLE,
 };
 
 use super::{parse_helper_message, HostEvent};
@@ -99,6 +100,7 @@ pub fn style_floating_panel(window: &Window, border_rgb: (u8, u8, u8)) {
 
 static ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 static PIP_ACTIVE: AtomicBool = AtomicBool::new(false);
+static FULLSCREEN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static IN_SIZEMOVE: AtomicBool = AtomicBool::new(false);
 static PIP_BAR_H_PX: AtomicU32 = AtomicU32::new(28);
 static PIP_MIN_W_PX: AtomicU32 = AtomicU32::new(220);
@@ -306,6 +308,44 @@ unsafe extern "system" fn pip_wndproc(
         IN_SIZEMOVE.store(true, Ordering::Relaxed);
     } else if msg == WM_EXITSIZEMOVE {
         IN_SIZEMOVE.store(false, Ordering::Relaxed);
+    } else if msg == WM_NCHITTEST && !FULLSCREEN_ACTIVE.load(Ordering::Relaxed) && !IsZoomed(hwnd).as_bool() {
+        let mut wr = RECT::default();
+        if GetWindowRect(hwnd, &mut wr).is_ok() {
+            let x = lparam.0 as i16 as i32;
+            let y = (lparam.0 >> 16) as i16 as i32;
+            let edge = 7i32;
+            let corner = 14i32;
+            let left = x < wr.left + edge;
+            let right = x >= wr.right - edge;
+            let top = y < wr.top + edge;
+            let bottom = y >= wr.bottom - edge;
+            let c_left = x < wr.left + corner;
+            let c_right = x >= wr.right - corner;
+            let c_top = y < wr.top + corner;
+            let c_bottom = y >= wr.bottom - corner;
+            let hit = if (c_top && left) || (c_left && top) {
+                HTTOPLEFT
+            } else if (c_top && right) || (c_right && top) {
+                HTTOPRIGHT
+            } else if (c_bottom && left) || (c_left && bottom) {
+                HTBOTTOMLEFT
+            } else if (c_bottom && right) || (c_right && bottom) {
+                HTBOTTOMRIGHT
+            } else if left {
+                HTLEFT
+            } else if right {
+                HTRIGHT
+            } else if top {
+                HTTOP
+            } else if bottom {
+                HTBOTTOM
+            } else {
+                0
+            };
+            if hit != 0 {
+                return LRESULT(hit as isize);
+            }
+        }
     } else if msg == WM_SIZING && PIP_ACTIVE.load(Ordering::Relaxed) && lparam.0 != 0 {
         let rc = &mut *(lparam.0 as *mut RECT);
         let mut mi = MONITORINFO {
@@ -361,6 +401,7 @@ pub fn set_borderless_fullscreen(window: &Window, enable: bool) {
     };
     let hwnd = HWND(raw_hwnd.0 as *mut core::ffi::c_void);
     unsafe {
+        FULLSCREEN_ACTIVE.store(enable, Ordering::Relaxed);
         if enable {
             let mut guard = FS_SAVED.lock().unwrap_or_else(|e| e.into_inner());
             if guard.is_none() {

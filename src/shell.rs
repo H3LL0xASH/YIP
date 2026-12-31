@@ -60,10 +60,16 @@ pub fn relayout(app: &AppHandle, force: bool) {
     let win_h = ph_client as f64 / scale;
 
     let state = app.state::<ManagedState>();
-    let (pip_active, pip_aspect, fullscreen) = {
+    let (pip_active, pip_aspect, fullscreen, maximized) = {
         let g = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        (g.pip_saved.is_some(), g.video_aspect, g.fullscreen)
+        (
+            g.pip_saved.is_some(),
+            g.video_aspect,
+            g.fullscreen,
+            window.is_maximized().unwrap_or(g.maximized),
+        )
     };
+    let inset = layout::frame_inset(maximized, fullscreen, pip_active);
 
     platform::set_pip_window_state(
         pip_active && !fullscreen,
@@ -72,7 +78,7 @@ pub fn relayout(app: &AppHandle, force: bool) {
         pip_aspect,
     );
 
-    let key = (pw_client, ph_client, pip_active, fullscreen);
+    let key = (pw_client, ph_client, pip_active, fullscreen, maximized);
     if !force {
         let mut last = state.last_layout.lock().unwrap_or_else(|e| e.into_inner());
         if *last == Some(key) {
@@ -89,7 +95,7 @@ pub fn relayout(app: &AppHandle, force: bool) {
             platform::set_webview_visible(&chrome, want_vis);
         }
         if want_vis {
-            let r = layout::chrome_rect(win_w, pip_active);
+            let r = layout::chrome_rect(win_w, pip_active, inset);
             let cx = (r.x * scale).round() as i32;
             let cy = (r.y * scale).round() as i32;
             let cw = (r.w * scale).round().max(1.0) as u32;
@@ -101,11 +107,19 @@ pub fn relayout(app: &AppHandle, force: bool) {
         if fullscreen {
             platform::sync_webview_bounds(&yt, 0, 0, pw_client, ph_client);
         } else {
-            let r = layout::youtube_rect(win_w, win_h, pip_active);
+            let r = layout::youtube_rect(win_w, win_h, pip_active, inset);
             let px = (r.x * scale).round() as i32;
             let py = (r.y * scale).round() as i32;
-            let pw = pw_client.saturating_sub(px.max(0) as u32).max(1);
-            let ph = ph_client.saturating_sub(py.max(0) as u32).max(1);
+            let pw = (r.w * scale)
+                .round()
+                .max(1.0)
+                .min(pw_client.saturating_sub(px.max(0) as u32).max(1) as f64)
+                as u32;
+            let ph = (r.h * scale)
+                .round()
+                .max(1.0)
+                .min(ph_client.saturating_sub(py.max(0) as u32).max(1) as f64)
+                as u32;
             platform::sync_webview_bounds(&yt, px, py, pw, ph);
         }
     }
@@ -146,15 +160,21 @@ fn schedule_relayout_settle_internal(app: &AppHandle, repair_surface: bool) {
                             if let Some((pw_client, ph_client)) = platform::get_client_size(&window)
                             {
                                 let scale = window.scale_factor().unwrap_or(1.0);
+                                let inset = layout::frame_inset(
+                                    window.is_maximized().unwrap_or(false),
+                                    false,
+                                    false,
+                                );
                                 let rect = layout::youtube_rect(
                                     pw_client as f64 / scale,
                                     ph_client as f64 / scale,
                                     false,
+                                    inset,
                                 );
                                 let px = (rect.x * scale).round() as i32;
                                 let py = (rect.y * scale).round() as i32;
-                                let pw = pw_client.saturating_sub(px.max(0) as u32).max(1);
-                                let ph = ph_client.saturating_sub(py.max(0) as u32).max(1);
+                                let pw = (rect.w * scale).round().max(1.0) as u32;
+                                let ph = (rect.h * scale).round().max(1.0) as u32;
                                 platform::settle_webview_surface(
                                     &yt,
                                     px,
@@ -420,12 +440,21 @@ pub fn exit_pip_internal(app: &AppHandle, state: &Arc<AppState>, maximize: bool)
                 platform::get_client_size(&window),
             ) {
                 let scale = window.scale_factor().unwrap_or(1.0);
-                let rect =
-                    layout::youtube_rect(pw_client as f64 / scale, ph_client as f64 / scale, false);
+                let inset = layout::frame_inset(
+                    window.is_maximized().unwrap_or(maximize || saved.maximized),
+                    false,
+                    false,
+                );
+                let rect = layout::youtube_rect(
+                    pw_client as f64 / scale,
+                    ph_client as f64 / scale,
+                    false,
+                    inset,
+                );
                 let px = (rect.x * scale).round() as i32;
                 let py = (rect.y * scale).round() as i32;
-                let pw = pw_client.saturating_sub(px.max(0) as u32).max(1);
-                let ph = ph_client.saturating_sub(py.max(0) as u32).max(1);
+                let pw = (rect.w * scale).round().max(1.0) as u32;
+                let ph = (rect.h * scale).round().max(1.0) as u32;
                 platform::reset_webview_surface(&yt, px, py, pw, ph, (r, g, b));
             }
             schedule_relayout_settle_repair(&h);

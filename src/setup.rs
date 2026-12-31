@@ -61,8 +61,8 @@ pub fn setup_app(app: &mut App, state: Arc<AppState>) -> Result<(), Box<dyn std:
     let scale = window.scale_factor().unwrap_or(1.0);
     let win_w = phys.width as f64 / scale;
     let win_h = phys.height as f64 / scale;
-    let chrome_bounds = layout::chrome_rect(win_w, false);
-    let yt_bounds = layout::youtube_rect(win_w, win_h, false);
+    let chrome_bounds = layout::chrome_rect(win_w, false, layout::NORMAL_BORDER);
+    let yt_bounds = layout::youtube_rect(win_w, win_h, false, layout::NORMAL_BORDER);
 
     #[allow(unused_mut)]
     let mut chrome_builder =

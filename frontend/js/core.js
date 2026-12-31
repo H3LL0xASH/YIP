@@ -68,8 +68,8 @@
 
   const applyTheme = (dark) => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    $('icon-sun').hidden = !dark;
-    $('icon-moon').hidden = dark;
+    $('icon-sun').toggleAttribute('hidden', !dark);
+    $('icon-moon').toggleAttribute('hidden', dark);
     $('btn-theme').title = dark ? 'Switch to light theme' : 'Switch to dark theme';
   };
 

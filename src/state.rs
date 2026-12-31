@@ -205,7 +205,7 @@ pub struct AppState {
     pub last_window_action_ms: AtomicU64,
     pub startup_retries: AtomicU8,
     pub relayout_gen: AtomicU64,
-    pub last_layout: Mutex<Option<(u32, u32, bool, bool)>>,
+    pub last_layout: Mutex<Option<(u32, u32, bool, bool, bool)>>,
     pub last_drawer_rect: Mutex<Option<(i32, i32, i32, i32)>>,
 }
 

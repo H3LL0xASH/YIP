@@ -33,10 +33,10 @@
     pipBtn.classList.toggle('pip-ready', !s.pipActive && !!s.canPip && !!s.videoPlaying);
 
     const shortsPip = !!(s.pipActive && s.isShorts);
-    $('icon-prev-vid').hidden = shortsPip;
-    $('icon-prev-short').hidden = !shortsPip;
-    $('icon-next-vid').hidden = shortsPip;
-    $('icon-next-short').hidden = !shortsPip;
+    $('icon-prev-vid').toggleAttribute('hidden', shortsPip);
+    $('icon-prev-short').toggleAttribute('hidden', !shortsPip);
+    $('icon-next-vid').toggleAttribute('hidden', shortsPip);
+    $('icon-next-short').toggleAttribute('hidden', !shortsPip);
     const prevBtn = $('btn-prev-video');
     const nextBtn = $('btn-next-video');
     const prevLabel = shortsPip ? 'Previous Short' : 'Previous video';
@@ -86,8 +86,8 @@
     const loadingScreen = $('loading-screen');
     if (loadingScreen) loadingScreen.hidden = true;
 
-    $('icon-max').hidden = s.pipActive ? false : s.maximized;
-    $('icon-restore').hidden = s.pipActive ? true : !s.maximized;
+    $('icon-max').toggleAttribute('hidden', s.pipActive ? false : s.maximized);
+    $('icon-restore').toggleAttribute('hidden', s.pipActive ? true : !s.maximized);
     $('btn-max').title = s.pipActive ? 'Maximize (exit mini player)' : (s.maximized ? 'Restore' : 'Maximize');
     pipBtn.title = s.pipActive
       ? 'Back to full window (Esc)'

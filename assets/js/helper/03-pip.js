@@ -23,19 +23,43 @@
   let shortsResizeObs = null;
   let shortsLockStyleEl = null;
   let shortsFinishTimer = null;
+  let shortsPostLockTimer = null;
   let shortsLockGuard = null;
   let shortsScrollBypass = 0;
   let shortsRepinBusy = false;
+  let shortsScrollBlockActive = false;
+
+  const blockLockedScrollEvent = (event) => {
+    if (!shortsScrollBlockActive) return;
+    if (event && typeof event.stopImmediatePropagation === 'function') {
+      event.stopImmediatePropagation();
+    }
+  };
+  window.addEventListener('scroll', blockLockedScrollEvent, true);
+  window.addEventListener('scrollend', blockLockedScrollEvent, true);
 
   const PIP_STYLE_ID = 'yip-pip-style';
   const PIP_LOCK_STYLE_ID = 'yip-pip-lock-style';
   const PIP_ANCESTOR_CLS = 'yip-pip-ancestor';
   const PIP_VIDEO_CLS = 'yip-pip-active-video';
-  const PIP_PIN_MS = 2200;
+  const PIP_PIN_MS = 1400;
 
+  // Hide sibling Shorts slots during window resize so IntersectionObserver
+  // and scrollTop/slotHeight ratio math cannot jump to an adjacent Short.
   const PIP_LOCK_CSS = `
-    html.yip-pip-locking #shorts-container,
+    html.yip-pip-locking #shorts-inner-container > .reel-video-in-sequence-new:not([data-yip-locked]),
+    html.yip-pip-locking #shorts-inner-container > .reel-video-in-sequence:not([data-yip-locked]) {
+      display: none !important;
+    }
+    html.yip-pip-locking #shorts-container {
+      overflow: hidden !important;
+      scroll-snap-type: none !important;
+      scroll-behavior: auto !important;
+      overflow-anchor: none !important;
+    }
     html.yip-pip-locking #shorts-inner-container,
+    html.yip-pip-postlock #shorts-container,
+    html.yip-pip-postlock #shorts-inner-container,
     html.yip-pip-shorts #shorts-container,
     html.yip-pip-shorts #shorts-inner-container {
       scroll-snap-type: none !important;
@@ -438,6 +462,54 @@
     if (idx !== null) alignSlotByIdx(idx);
   };
 
+  const markLockedSlotAttr = (slot) => {
+    for (const old of document.querySelectorAll('[data-yip-locked]')) {
+      if (old !== slot) old.removeAttribute('data-yip-locked');
+    }
+    if (slot && slot.setAttribute) slot.setAttribute('data-yip-locked', '1');
+  };
+
+  const clearLockedSlotAttrs = () => {
+    for (const old of document.querySelectorAll('[data-yip-locked]')) {
+      old.removeAttribute('data-yip-locked');
+    }
+  };
+
+  const releaseShortsIsolation = () => {
+    if (shortsPostLockTimer) {
+      clearTimeout(shortsPostLockTimer);
+      shortsPostLockTimer = null;
+    }
+    const root = document.documentElement;
+    if (root) {
+      root.classList.add('yip-pip-postlock');
+      root.classList.remove('yip-pip-locking');
+    }
+    clearLockedSlotAttrs();
+    const slot = resolveLockedSlot();
+    const sc = getActiveShortsScroller();
+    if (slot && sc && slot.isConnected) {
+      shortsScrollBypass += 1;
+      try {
+        void sc.offsetHeight;
+        const sr = sc.getBoundingClientRect();
+        const tr = slot.getBoundingClientRect();
+        const targetTop = Math.max(0, Math.round(sc.scrollTop + (tr.top - sr.top)));
+        sc.scrollTop = targetTop;
+      } finally {
+        shortsScrollBypass -= 1;
+      }
+    }
+    shortsPostLockTimer = setTimeout(() => {
+      shortsPostLockTimer = null;
+      shortsScrollBlockActive = false;
+      uninstallShortsLockGuard();
+      if (document.documentElement) {
+        document.documentElement.classList.remove('yip-pip-postlock');
+      }
+    }, 120);
+  };
+
   const isShortsPinBlocking = () =>
     isShortsPage() &&
     Date.now() < slotPinUntil &&
@@ -547,6 +619,17 @@
         configurable: true,
         enumerable: ownDesc ? ownDesc.enumerable : protoDesc.enumerable,
         get() {
+          if (
+            shortsScrollBypass === 0 &&
+            shortsScrollBlockActive &&
+            lockedSlotIdx !== null &&
+            lockedSlotIdx > 0 &&
+            document.documentElement &&
+            document.documentElement.classList.contains('yip-pip-locking')
+          ) {
+            const h = Math.max(1, this.clientHeight || 600);
+            return lockedSlotIdx * h;
+          }
           return protoDesc.get.call(this);
         },
         set(value) {
@@ -848,6 +931,14 @@
     shortNavBusyUntil = now + 520;
     slotPinUntil = 0;
     pinnedSlotIdx = null;
+    if (shortsFinishTimer) {
+      clearTimeout(shortsFinishTimer);
+      shortsFinishTimer = null;
+    }
+    if (document.documentElement && document.documentElement.classList.contains('yip-pip-locking')) {
+      releaseShortsIsolation();
+    }
+    shortsScrollBlockActive = false;
     uninstallShortsLockGuard();
 
     const sc = getActiveShortsScroller();
@@ -1186,20 +1277,22 @@
       if (lockedVideoId) lockedPath = location.pathname + location.search + location.hash;
       pinnedSlotIdx = lockedSlotIdx;
       slotPinUntil = Date.now() + PIP_PIN_MS;
+      // Isolate the locked slot BEFORE changing yip-pip-shorts or resizing the window.
+      markLockedSlotAttr(lockedSlot);
+      shortsScrollBlockActive = true;
       document.documentElement.classList.add('yip-pip-locking');
       attachShortsResizeObserver();
       attachScrollPin();
       installShortsLockGuard();
-      alignLockedSlot();
-      enforceLockedShortIdentity();
     } else {
+      shortsScrollBlockActive = false;
+      clearLockedSlotAttrs();
       uninstallShortsLockGuard();
     }
     if (entering) {
       pipActive = true;
       installPipUi();
       syncEdgeLayer();
-      if (isShortsPage()) alignLockedSlot();
       try {
         const video = getActiveVideo();
         if (video && video.paused) {
@@ -1209,8 +1302,6 @@
         syncPipDom();
         reportAspect();
       } catch (e) {}
-    } else if (isShortsPage()) {
-      alignLockedSlot();
     }
     return {
       slotId: lockedSlotIdx,
@@ -1231,17 +1322,15 @@
     }
     const pinNow = () => {
       if (!isShortsPage()) return;
-      if (Date.now() < slotPinUntil) repinLockedSlot();
-      else alignLockedSlot();
+      if (document.documentElement && document.documentElement.classList.contains('yip-pip-locking')) return;
+      alignLockedSlot();
     };
-    pinNow();
     triggerPlayerResize();
     requestAnimationFrame(() => {
       if (pipActive) syncPipDom();
-      pinNow();
       triggerPlayerResize();
     });
-    for (const delay of [40, 120, 260, 420, 750, 1100, 1600, 2000]) {
+    for (const delay of [80, 220, 420, 750, 1100]) {
       pipResizeTimers.push(setTimeout(() => {
         if (pipActive) syncPipDom();
         pinNow();
@@ -1250,14 +1339,20 @@
     }
     if (shortsFinishTimer) clearTimeout(shortsFinishTimer);
     shortsFinishTimer = setTimeout(() => {
-      pinNow();
-      pinnedSlotIdx = null;
+      shortsFinishTimer = null;
       slotPinUntil = 0;
-      uninstallShortsLockGuard();
-      detachScrollPin();
-      if (document.documentElement) {
-        document.documentElement.classList.remove('yip-pip-locking');
+      pinnedSlotIdx = null;
+      if (isShortsPage()) {
+        releaseShortsIsolation();
+      } else {
+        shortsScrollBlockActive = false;
+        clearLockedSlotAttrs();
+        uninstallShortsLockGuard();
+        if (document.documentElement) {
+          document.documentElement.classList.remove('yip-pip-locking', 'yip-pip-postlock');
+        }
       }
+      detachScrollPin();
       if (!pipActive) detachShortsResizeObserver();
     }, PIP_PIN_MS);
   };

@@ -37,12 +37,25 @@ pub struct LogicalRect {
     pub h: f64,
 }
 
-/// Computes the `chrome` title-bar webview rectangle (never overlaps `youtube`).
-pub fn chrome_rect(window_w: f64, pip_active: bool) -> LogicalRect {
+pub const NORMAL_BORDER: f64 = 4.0;
+pub const PIP_BORDER: f64 = 3.0;
+
+pub fn frame_inset(maximized: bool, fullscreen: bool, pip_active: bool) -> f64 {
+    if maximized || fullscreen {
+        0.0
+    } else if pip_active {
+        PIP_BORDER
+    } else {
+        NORMAL_BORDER
+    }
+}
+
+pub fn chrome_rect(window_w: f64, pip_active: bool, inset: f64) -> LogicalRect {
+    let b = inset.max(0.0);
     LogicalRect {
-        x: 0.0,
-        y: 0.0,
-        w: window_w.max(1.0),
+        x: b,
+        y: b,
+        w: (window_w - b * 2.0).max(1.0),
         h: if pip_active {
             PIP_TITLE_BAR_H
         } else {
@@ -51,18 +64,18 @@ pub fn chrome_rect(window_w: f64, pip_active: bool) -> LogicalRect {
     }
 }
 
-/// Computes the `youtube` webview rectangle (edge-to-edge below `chrome`).
-pub fn youtube_rect(window_w: f64, window_h: f64, pip_active: bool) -> LogicalRect {
+pub fn youtube_rect(window_w: f64, window_h: f64, pip_active: bool, inset: f64) -> LogicalRect {
+    let b = inset.max(0.0);
     let bar_h = if pip_active {
         PIP_TITLE_BAR_H
     } else {
         TITLE_BAR_H
     };
     LogicalRect {
-        x: 0.0,
-        y: bar_h,
-        w: window_w.max(1.0),
-        h: (window_h - bar_h).max(1.0),
+        x: b,
+        y: b + bar_h,
+        w: (window_w - b * 2.0).max(1.0),
+        h: (window_h - bar_h - b * 2.0).max(1.0),
     }
 }
 
@@ -84,13 +97,21 @@ mod tests {
     #[test]
     fn youtube_always_fills_below_titlebar() {
         assert_eq!(
-            youtube_rect(1280.0, 720.0, false),
+            youtube_rect(1280.0, 720.0, false, 0.0),
             LogicalRect { x: 0.0, y: 32.0, w: 1280.0, h: 688.0 }
         );
         assert_eq!(
-            chrome_rect(1280.0, false),
+            chrome_rect(1280.0, false, 0.0),
             LogicalRect { x: 0.0, y: 0.0, w: 1280.0, h: 32.0 }
         );
+        assert_eq!(
+            youtube_rect(1280.0, 720.0, false, 4.0),
+            LogicalRect { x: 4.0, y: 36.0, w: 1272.0, h: 680.0 }
+        );
+        assert_eq!(frame_inset(true, false, false), 0.0);
+        assert_eq!(frame_inset(false, true, false), 0.0);
+        assert_eq!(frame_inset(false, false, false), NORMAL_BORDER);
+        assert_eq!(frame_inset(false, false, true), PIP_BORDER);
     }
 
     #[test]
@@ -108,11 +129,11 @@ mod tests {
     #[test]
     fn pip_keeps_compact_title_bar_above_video() {
         assert_eq!(
-            chrome_rect(384.0, true),
+            chrome_rect(384.0, true, 0.0),
             LogicalRect { x: 0.0, y: 0.0, w: 384.0, h: 28.0 }
         );
         assert_eq!(
-            youtube_rect(384.0, 244.0, true),
+            youtube_rect(384.0, 244.0, true, 0.0),
             LogicalRect { x: 0.0, y: 28.0, w: 384.0, h: 216.0 }
         );
     }

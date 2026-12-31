@@ -1,12 +1,10 @@
 //! Optional on-demand `ffmpeg` installer for merging 1080p+ video and audio streams.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "windows")]
 use std::fs;
 #[cfg(target_os = "windows")]
 use std::io::{Read, Write};
-#[cfg(target_os = "windows")]
-use std::path::Path;
 #[cfg(target_os = "windows")]
 use std::process::{Command, Stdio};
 #[cfg(target_os = "windows")]

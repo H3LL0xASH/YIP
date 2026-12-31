@@ -204,20 +204,22 @@ fn spawn_job_worker(
                 let pct = percent.clamp(0.0, 99.0);
                 {
                     let mut g = st.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    let mut shown_pct = pct;
-                    if let Some(job) = g.downloads_active.iter_mut().find(|j| j.id == job_id) {
+                    let shown_pct = if let Some(job) =
+                        g.downloads_active.iter_mut().find(|j| j.id == job_id)
+                    {
                         if job.paused {
                             return;
                         }
-                        shown_pct = pct.max(job.percent.unwrap_or(0.0));
+                        let next_pct = pct.max(job.percent.unwrap_or(0.0));
                         job.processing = false;
-                        job.percent = Some(shown_pct);
+                        job.percent = Some(next_pct);
                         job.speed = speed.clone();
                         job.eta = eta.clone();
                         job.status = status.clone();
+                        next_pct
                     } else {
                         return;
-                    }
+                    };
                     let running_count = g.downloads_active.iter().filter(|j| !j.paused).count();
                     if g.batch_total > 1 {
                         let done = g.batch_done;

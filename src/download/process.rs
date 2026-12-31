@@ -16,6 +16,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(25);
 pub(crate) fn hide_console(command: &mut Command) {
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(not(windows))]
+    let _ = command;
 }
 
 pub(crate) fn kill_process_tree(pid: u32) {

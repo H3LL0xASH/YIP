@@ -767,7 +767,36 @@ pub fn handle_host_event(app: &AppHandle, state: &Arc<AppState>, event: HostEven
                 let h = app.clone();
                 let s = Arc::clone(state);
                 let _ = app.run_on_main_thread(move || {
+                    let was_initial = s.inner.lock().unwrap_or_else(|e| e.into_inner()).initial_loading;
                     finish_initial_loading(&h, &s);
+                    if was_initial {
+                        if let (Some(win), Some(yt)) =
+                            (h.get_window(WINDOW_LABEL), h.get_webview(YOUTUBE_LABEL))
+                        {
+                            if let Some((pw_client, ph_client)) = platform::get_client_size(&win) {
+                                let scale = win.scale_factor().unwrap_or(1.0);
+                                let inset = layout::frame_inset(
+                                    win.is_maximized().unwrap_or(false),
+                                    false,
+                                    false,
+                                );
+                                let r = layout::youtube_rect(
+                                    pw_client as f64 / scale,
+                                    ph_client as f64 / scale,
+                                    false,
+                                    inset,
+                                );
+                                platform::settle_webview_surface(
+                                    &yt,
+                                    (r.x * scale).round() as i32,
+                                    (r.y * scale).round() as i32,
+                                    (r.w * scale).round().max(1.0) as u32,
+                                    (r.h * scale).round().max(1.0) as u32,
+                                    false,
+                                );
+                            }
+                        }
+                    }
                 });
             } else {
                 state.emit_state(app);
@@ -949,6 +978,28 @@ pub fn handle_host_event(app: &AppHandle, state: &Arc<AppState>, event: HostEven
         }
         HostEvent::BlockedCountChanged => {
             state.emit_state(app);
+        }
+        HostEvent::RendererFailed => {
+            let h = app.clone();
+            let s = Arc::clone(state);
+            let _ = std::thread::Builder::new()
+                .name("yip-renderer-recover".into())
+                .spawn(move || {
+                    std::thread::sleep(Duration::from_millis(350));
+                    let h2 = h.clone();
+                    let s2 = Arc::clone(&s);
+                    let _ = h.run_on_main_thread(move || {
+                        if let Some(yt) = h2.get_webview(YOUTUBE_LABEL) {
+                            let url = yt.url().map(|u| u.to_string()).unwrap_or_default();
+                            if url.starts_with("http://") || url.starts_with("https://") {
+                                browser::reload(&yt);
+                            } else {
+                                browser::go_home(&yt);
+                            }
+                            s2.notify(&h2, "Recovered YouTube view");
+                        }
+                    });
+                });
         }
         HostEvent::Drag => {
             let handle = app.clone();

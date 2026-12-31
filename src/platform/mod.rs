@@ -55,6 +55,7 @@ pub enum HostEvent {
         can_go_forward: bool,
     },
     BlockedCountChanged,
+    RendererFailed,
     Drag,
     Resize(ResizeDirection),
     ClosePanel,

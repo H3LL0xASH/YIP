@@ -121,45 +121,73 @@
     if (node) node.remove();
   };
 
+  const isBlankPage = () => {
+    const h = (location.href || '').toLowerCase();
+    return h === '' || h === 'about:blank';
+  };
+
+  // Trusted-Types-safe compact Y logo + rotating ring (no text).
   const showPageSplashIfEmpty = () => {
     try {
-      if (!isYouTubeHost() || document.getElementById(SPLASH_ID)) return;
-      if (hasYouTubeShellOrSkeleton()) return;
-      const body = document.body;
+      if (!document.documentElement) return;
+      if (!isYouTubeHost() && !isBlankPage()) return;
+      if (document.getElementById(SPLASH_ID)) return;
+      if (isYouTubeHost() && hasYouTubeShellOrSkeleton()) return;
       const savedTheme = window.__yipDesiredDark !== undefined && window.__yipDesiredDark !== null
         ? !!window.__yipDesiredDark
         : readSavedTheme();
       const dark = savedTheme !== null
         ? savedTheme
-        : (document.documentElement?.hasAttribute('dark') ||
+        : (document.documentElement.hasAttribute('dark') ||
           window.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const bg = dark ? '#0f0f0f' : '#ffffff';
-      const fg = dark ? '#aaaaaa' : '#606060';
       const ring = dark ? '#303030' : '#e5e5e5';
+
+      if (!document.getElementById('yip-splash-kf')) {
+        const kf = document.createElement('style');
+        kf.id = 'yip-splash-kf';
+        kf.textContent = '@keyframes yipSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}';
+        (document.head || document.documentElement).appendChild(kf);
+      }
+
+      const ns = 'http://www.w3.org/2000/svg';
+      const svgEl = (tag, attrs) => {
+        const el = document.createElementNS(ns, tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+        return el;
+      };
+
       const node = document.createElement('div');
       node.id = SPLASH_ID;
       node.style.cssText =
-        `position:fixed;inset:0;z-index:2147483600;display:flex;flex-direction:column;` +
-        `align-items:center;justify-content:center;gap:12px;background:${bg};color:${fg};` +
-        `font:500 13px/1 "Segoe UI",Roboto,sans-serif;pointer-events:none;`;
-      node.innerHTML =
-        `<div style="position:relative;width:80px;height:80px;display:flex;align-items:center;justify-content:center;">` +
-        `<svg viewBox="0 0 80 80" width="80" height="80" style="position:absolute;inset:0;animation:yipSpin 0.95s linear infinite;" aria-hidden="true">` +
-        `<circle cx="40" cy="40" r="36" fill="none" stroke="${ring}" stroke-width="2.5"/>` +
-        `<circle cx="40" cy="40" r="36" fill="none" stroke="#ff0000" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="60 170"/>` +
-        `</svg>` +
-        `<svg viewBox="172 172 680 680" width="54" height="54" style="opacity:0.94;display:block;" aria-hidden="true">` +
-        `<circle cx="512" cy="512" r="340" fill="#ff0000"/>` +
-        `<g transform="translate(512 512) scale(1.32) translate(-512 -512)" fill="#ffffff">` +
-        `<path d="M383 379H458L512 491L569 379H641L589 474L411 558L460 521Z"/>` +
-        `<path d="M626 474L564 520L544 555V645H480V555L475 546Z"/>` +
-        `</g></svg></div>` +
-        `<div>Loading YouTube…</div>` +
-        `<style>@keyframes yipSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}</style>`;
-      (body || document.documentElement).appendChild(node);
+        `position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;` +
+        `justify-content:center;background:${bg};pointer-events:none;`;
 
-      // Short-lived observer disconnects immediately once YouTube's skeleton appears.
-      if (!splashObserver && document.documentElement) {
+      const orbit = document.createElement('div');
+      orbit.style.cssText = 'position:relative;width:48px;height:48px;display:flex;align-items:center;justify-content:center;';
+
+      const ringSvg = svgEl('svg', { viewBox: '0 0 48 48', width: 48, height: 48, 'aria-hidden': 'true' });
+      ringSvg.style.cssText = 'position:absolute;inset:0;animation:yipSpin 0.9s linear infinite;';
+      ringSvg.appendChild(svgEl('circle', { cx: 24, cy: 24, r: 21, fill: 'none', stroke: ring, 'stroke-width': 2.5 }));
+      ringSvg.appendChild(svgEl('circle', {
+        cx: 24, cy: 24, r: 21, fill: 'none', stroke: '#ff0000', 'stroke-width': 2.5,
+        'stroke-linecap': 'round', 'stroke-dasharray': '38 100',
+      }));
+
+      const logo = svgEl('svg', { viewBox: '172 172 680 680', width: 28, height: 28, 'aria-hidden': 'true' });
+      logo.style.cssText = 'display:block;opacity:0.96;';
+      logo.appendChild(svgEl('circle', { cx: 512, cy: 512, r: 340, fill: '#ff0000' }));
+      const g = svgEl('g', { transform: 'translate(512 512) scale(1.32) translate(-512 -512)', fill: '#ffffff' });
+      g.appendChild(svgEl('path', { d: 'M383 379H458L512 491L569 379H641L589 474L411 558L460 521Z' }));
+      g.appendChild(svgEl('path', { d: 'M626 474L564 520L544 555V645H480V555L475 546Z' }));
+      logo.appendChild(g);
+
+      orbit.appendChild(ringSvg);
+      orbit.appendChild(logo);
+      node.appendChild(orbit);
+      (document.body || document.documentElement).appendChild(node);
+
+      if (!splashObserver && isYouTubeHost()) {
         splashObserver = new MutationObserver(() => {
           if (hasYouTubeShellOrSkeleton()) hidePageSplash();
         });
@@ -248,16 +276,19 @@
     showPageSplashIfEmpty();
     onPageChange();
     post({ yip: 'ready' });
-    setTimeout(hidePageSplash, 2200);
+    setTimeout(() => {
+      if (isYouTubeHost()) hidePageSplash();
+    }, 6000);
   };
 
+  showPageSplashIfEmpty();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot, { once: true });
   } else {
     boot();
   }
   window.addEventListener('load', () => {
-    hidePageSplash();
+    if (isYouTubeHost()) hidePageSplash();
     onPageChange();
   }, { once: true });
 

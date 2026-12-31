@@ -306,7 +306,7 @@ fn attach_youtube_webview(
 }
 
 fn spawn_startup_watchdogs(handle: &tauri::AppHandle, state: &Arc<AppState>) {
-    for (delay_ms, attempt) in [(2600u64, 1u8), (5500u64, 2u8)] {
+    for (delay_ms, attempt) in [(900u64, 1u8), (2200u64, 2u8), (4500u64, 3u8), (8000u64, 4u8)] {
         let watch_app = handle.clone();
         let watch_state = Arc::clone(state);
         let _ = std::thread::Builder::new()
@@ -321,10 +321,34 @@ fn spawn_startup_watchdogs(handle: &tauri::AppHandle, state: &Arc<AppState>) {
                         let g = s.inner.lock().unwrap_or_else(|e| e.into_inner());
                         g.initial_loading
                     };
-                    let Some(yt) = h.get_webview(YOUTUBE_LABEL) else {
+                    let (Some(win), Some(yt)) = (h.get_window(WINDOW_LABEL), h.get_webview(YOUTUBE_LABEL)) else {
                         return;
                     };
                     platform::set_webview_visible(&yt, true);
+                    if still_initial && matches!(attempt, 1 | 2) {
+                        if let Some((pw_client, ph_client)) = platform::get_client_size(&win) {
+                            let scale = win.scale_factor().unwrap_or(1.0);
+                            let inset = layout::frame_inset(
+                                win.is_maximized().unwrap_or(false),
+                                false,
+                                false,
+                            );
+                            let r = layout::youtube_rect(
+                                pw_client as f64 / scale,
+                                ph_client as f64 / scale,
+                                false,
+                                inset,
+                            );
+                            platform::settle_webview_surface(
+                                &yt,
+                                (r.x * scale).round() as i32,
+                                (r.y * scale).round() as i32,
+                                (r.w * scale).round().max(1.0) as u32,
+                                (r.h * scale).round().max(1.0) as u32,
+                                false,
+                            );
+                        }
+                    }
                     let current = yt.url().map(|u| u.to_string()).unwrap_or_default();
                     if !current.starts_with("http://") && !current.starts_with("https://") {
                         browser::go_home(&yt);
@@ -333,9 +357,11 @@ fn spawn_startup_watchdogs(handle: &tauri::AppHandle, state: &Arc<AppState>) {
                     if policy::is_auth_url(&current) {
                         return;
                     }
-                    if still_initial {
+                    if still_initial || attempt >= 2 {
                         let _ = yt.eval(
                             "(() => { try { \
+                             const h = (location.href || '').toLowerCase(); \
+                             if (h === '' || h === 'about:blank') { location.replace('https://www.youtube.com/'); return; } \
                              const host = (location.hostname || '').toLowerCase(); \
                              if (!host.includes('youtube.com')) return; \
                              if (document.readyState !== 'complete') return; \
@@ -346,7 +372,7 @@ fn spawn_startup_watchdogs(handle: &tauri::AppHandle, state: &Arc<AppState>) {
                              } catch (e) {} })();",
                         );
                     }
-                    if attempt == 2 {
+                    if attempt == 4 {
                         finish_initial_loading(&h, &s);
                     }
                 });

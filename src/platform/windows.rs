@@ -14,7 +14,8 @@ use webview2_com::{
     take_pwstr, ClearBrowsingDataCompletedHandler,
     ContainsFullScreenElementChangedEventHandler, ExecuteScriptCompletedHandler,
     HistoryChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    SourceChangedEventHandler, WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
+    ProcessFailedEventHandler, SourceChangedEventHandler, WebMessageReceivedEventHandler,
+    WebResourceRequestedEventHandler,
 };
 use windows::core::{Interface, HSTRING, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -105,6 +106,8 @@ static IN_SIZEMOVE: AtomicBool = AtomicBool::new(false);
 static PIP_BAR_H_PX: AtomicU32 = AtomicU32::new(28);
 static PIP_MIN_W_PX: AtomicU32 = AtomicU32::new(220);
 static PIP_ASPECT_X1000: AtomicU32 = AtomicU32::new(1778);
+static RESIZE_EDGE_PX: AtomicU32 = AtomicU32::new(7);
+static RESIZE_CORNER_PX: AtomicU32 = AtomicU32::new(14);
 
 pub fn is_in_sizemove() -> bool {
     IN_SIZEMOVE.load(Ordering::Relaxed)
@@ -177,6 +180,9 @@ pub fn set_pip_window_state(active: bool, bar_h_px: u32, min_w_px: u32, aspect: 
     PIP_ACTIVE.store(active, Ordering::Relaxed);
     PIP_BAR_H_PX.store(bar_h_px.max(20), Ordering::Relaxed);
     PIP_MIN_W_PX.store(min_w_px.max(220), Ordering::Relaxed);
+    let scale = (bar_h_px.max(20) as f64 / 28.0).clamp(1.0, 2.5);
+    RESIZE_EDGE_PX.store((6.0 * scale).round().clamp(6.0, 16.0) as u32, Ordering::Relaxed);
+    RESIZE_CORNER_PX.store((12.0 * scale).round().clamp(12.0, 32.0) as u32, Ordering::Relaxed);
     let clamped = if aspect.is_finite() {
         aspect.clamp(0.45, 2.4)
     } else {
@@ -313,8 +319,8 @@ unsafe extern "system" fn pip_wndproc(
         if GetWindowRect(hwnd, &mut wr).is_ok() {
             let x = lparam.0 as i16 as i32;
             let y = (lparam.0 >> 16) as i16 as i32;
-            let edge = 7i32;
-            let corner = 14i32;
+            let edge = RESIZE_EDGE_PX.load(Ordering::Relaxed) as i32;
+            let corner = RESIZE_CORNER_PX.load(Ordering::Relaxed) as i32;
             let left = x < wr.left + edge;
             let right = x >= wr.right - edge;
             let top = y < wr.top + edge;
@@ -1067,6 +1073,24 @@ pub fn attach_browser_hooks(
         }
 
         // 8. Ensure visibility & bounds notification, then navigate if requested.
+        if let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() {
+            let (r, g, b) = crate::theme::page_bg_rgb(initial_dark);
+            let _ = c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                R: r,
+                G: g,
+                B: b,
+                A: 255,
+            });
+        }
+        let pf_cb = on_event.clone();
+        let mut pf_token = 0i64;
+        let _ = core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_sender, _args| {
+                pf_cb(HostEvent::RendererFailed);
+                Ok(())
+            })),
+            &mut pf_token,
+        );
         let _ = controller.SetIsVisible(true);
         let _ = controller.NotifyParentWindowPositionChanged();
         if let Some(url) = initial_url {

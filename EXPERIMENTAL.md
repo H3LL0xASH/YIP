@@ -55,7 +55,7 @@ YIP deliberately **avoids bundling** large external runtimes so the application 
 
 ## Alpha Testing Checklist
 
-- Cold start loads YouTube reliably with skeleton shimmer visible and no blank stall.
+- Cold start loads YouTube reliably with the centered loading spinner visible and no blank stall.
 - Entering and exiting PiP (including maximize from PiP) restores full-size layout cleanly.
 - Title-bar PiP button stays dimmed off video pages, neutral when paused, and highlighted while playing.
 - `Ads`, `Downloads`, and `Settings` buttons open/close reliably from every pixel, including after resizing or pressing `Alt+F4` on the panel.

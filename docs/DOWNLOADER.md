@@ -65,4 +65,4 @@ On Windows, installed binaries in `<app_data>/bin/` are held open with `FILE_SHA
 
 ## Licensing
 
-YIP is dual-licensed under MIT OR Apache-2.0. `yt-dlp` (Unlicense) and optional `ffmpeg` (GPL) are fetched directly by the user at runtime and are not redistributed by YIP.
+YIP is licensed under GPL-3.0-only. `yt-dlp` (Unlicense) and optional `ffmpeg` (GPL) are fetched directly by the user at runtime and are not redistributed by YIP.

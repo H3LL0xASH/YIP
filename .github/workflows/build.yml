@@ -4,8 +4,30 @@ on:
   push:
     branches: [master, dev]
     tags: ["v*"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - "LICENSE*"
+      - "NOTICE*"
+      - "COPYING*"
+      - "icons/logo-transparent.svg"
+      - ".gitignore"
+      - ".gitattributes"
+      - ".editorconfig"
   pull_request:
     branches: [master, dev]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - "LICENSE*"
+      - "NOTICE*"
+      - "COPYING*"
+      - "icons/logo-transparent.svg"
+      - ".gitignore"
+      - ".gitattributes"
+      - ".editorconfig"
   workflow_dispatch:
 
 permissions:

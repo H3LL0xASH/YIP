@@ -3,7 +3,7 @@ name = "yip"
 version = "0.2.0"
 edition = "2021"
 description = "YIP — lightweight YouTube desktop browser built with Tauri 2, Rust, WebView2, and Brave's adblock-rust"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-only"
 
 [lib]
 name = "yip_lib"

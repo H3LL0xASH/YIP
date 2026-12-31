@@ -13,7 +13,7 @@ assets/
   starter_filters.txt       Built-in startup rules active before remote lists load
   js/helper/                In-page YouTube helper slices concatenated at compile time
 capabilities/               Tauri ACL restricting privileged IPC to chrome and drawer
-docs/                       Architecture, ad blocking, downloader, error codes, security, AGENTS, ACKNOWLEDGEMENT
+docs/                       Architecture, ad blocking, downloader, error codes, security, screenshots, AGENTS, ACKNOWLEDGEMENT
 frontend/
   index.html                Document shell for both chrome and drawer views
   app.js                    Drawer routing, signature diffing, toast & confirm overlays
@@ -36,6 +36,7 @@ src/
   download/                 mod.rs, ytdlp.rs, metadata.rs, diagnose.rs, ffmpeg.rs, guard.rs, process.rs, quality.rs
   platform/                 mod.rs, windows.rs (WebView2/Win32), macos.rs & linux.rs stubs
 EXPERIMENTAL.md             Platform preview status, limitations, and parity roadmap
+LICENSE                     GNU General Public License v3.0
 SECURITY.md                 User-facing security, privacy, and issue-reporting policy
 ```
 
